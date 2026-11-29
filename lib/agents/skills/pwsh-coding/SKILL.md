@@ -187,6 +187,30 @@ varies from run to run; identical data then serializes to different text, and a 
 sees a spurious change every time (this made an installer stage report "updating" on every deploy).
 `[ordered]` (OrderedDictionary) preserves insertion order, so the output is deterministic.
 
+# `ConvertFrom-Json` auto-parses ISO-8601 strings into `[datetime]`
+
+`ConvertFrom-Json` (pwsh 7.6) turns a string value that looks like an ISO-8601 timestamp into a
+`[datetime]`, not a string:
+
+```powershell
+'{"timestamp":"2026-11-29T03:14:31Z"}' | ConvertFrom-Json | ForEach-Object { $_.timestamp.GetType().Name }
+# DateTime
+```
+
+So a test that reads a JSONL record back and asserts on a timestamp field is not asserting on the
+text you wrote — it's asserting on a `[datetime]` that `Should -Match` stringifies via `ToString('O')`
+(`2026-11-29T03:14:31.0000000Z`), which won't match the `...Z` pattern you'd expect from the file.
+The file is right; the test is fighting the auto-parse. Assert on the raw line instead — that's what a
+cross-machine reader sees:
+
+```powershell
+$raw = (@(Get-Content $file))[0]
+$raw | Should -Match '"timestamp":"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z"'
+```
+
+The same auto-parse makes `Should -BeOfType 'int'` fail on a JSON integer (it comes back `[long]`);
+assert the value, not the type.
+
 # Inspecting rich objects — select fields, don't serialize the whole thing
 
 Objects built by tooling often carry live machinery that inspection renders badly: a member holding
