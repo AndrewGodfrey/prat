@@ -46,7 +46,9 @@ write only via `. "$home/prat/lib/agents/PlanState.ps1"; Set-PlanState ...`. Whe
 refining a step, set `ready-for-refined-step-review`, in every mode. Whether you may then advance to
 `ready-to-implement` yourself is what `workflow` decides: in `tick-tock` only the user may, through
 `/wrap`, which records their approval of the refined step — so a new or reworked unit stays at
-`ready-for-refined-step-review` however settled its design felt in conversation. `last` is set by
+`ready-for-refined-step-review` however settled its design felt in conversation. That approval
+covers the step's intent; the agent owns the fidelity of its details to what the user asked for.
+`last` is set by
 manual frontmatter edit when declaring a multi-step unit, and is written down only when it differs
 from `first` — see PlanState.ps1's header. Once declared, re-point such a unit with `-First` and
 `-Last` together; `-First` alone is refused there, and moves both ends of a single-step unit.

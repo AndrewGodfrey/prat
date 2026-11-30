@@ -102,8 +102,8 @@ state — don't re-run them here.
     file. Skip the pointer-advance step below — there is nothing to advance.
 
 - Invoke `/reflect` — review lessons; the implementation `/reflect` already ran at ready-for-user-review.
-  Here it records findings and makes no code changes: the user has just reviewed a diff, and an edit landing
-  behind them is one they did not review. A fix you are sure of belonged in the work itself. The same rule
+  Here it records findings and makes no code changes: the user has just closed the unit on the work as they
+  saw it, and an edit landing after that is one they never saw. A fix you are sure of belonged in the work itself. The same rule
   holds in a `branch-review` run, where this arm runs with nobody having reviewed a diff yet — see
   `plan-format`'s workflow section for why.
 
