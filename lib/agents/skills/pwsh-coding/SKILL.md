@@ -624,6 +624,8 @@ The match strings treat a backtick as a string escape character, independently o
 escaping rules, so a pattern quoting markdown code,
 `` '*section `# B` changed*' ``, never matches the literal backticks. Use `?` for them, or `-Match` with
 `[regex]::Escape`.
+**`<word>` in an `It` name is a template**, expanded from `-ForEach` data, or to nothing when there is none:
+`It "writes <dir>/<sessionId>.json"` reports as `writes /.json`. Keep angle brackets out of test names.
 **`(Get-Item "TestDrive:\").FullName` has a trailing backslash.** After replacing `\\` with `/` you
 get a trailing `/`, so `"$realTestDrive/subdir"` becomes `...//subdir`. This silently breaks path
 matching when other tools (git, `Resolve-Path`) normalize to single slashes. Always trim:
