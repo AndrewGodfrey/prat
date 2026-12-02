@@ -619,6 +619,9 @@ The count covers every call in the `It` (default `-Scope It`), including calls m
 prefix-matches it to `BeNullOrEmpty`), so `$null | Should -BeNull`, `'' | Should -BeNull`, and `@() |`
 all pass. When you specifically need "is `$null` and not merely empty", use `-Be $null` —
 `'' | Should -Be $null` fails.
+**Inside a `Mock` body or `-ParameterFilter`, `$PSBoundParameters` doesn't hold the call's parameters**: use
+`$PesterBoundParameters`. A filter like `-not $PSBoundParameters.ContainsKey('X')` matches every call, so an
+"X was not passed" assertion goes green whether or not X was passed.
 **Watch out for backticks in `Should -BeLike` (and `-like`)**
 The match strings treat a backtick as a string escape character, independently of Powershell's string-literal 
 escaping rules, so a pattern quoting markdown code,
