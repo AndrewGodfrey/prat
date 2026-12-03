@@ -1,7 +1,15 @@
 # See daily_cleanManagedDirectories.ps1
-param([switch] $AddRecommendedDirectories = $false, [string] $UserName = $env:USERNAME)
+param(
+    [switch] $AddRecommendedDirectories = $false,
+    [string] $UserName = $env:USERNAME,
+    # How long to keep per-session data. A higher layer can override it.
+    [int] $SessionRetentionDays = 30
+)
 
 @{ path = "$home\prat\auto\log"; days = 14 }
+
+. "$PSScriptRoot/../agents/sessionWorkstream.ps1"
+@{ path = Get-SessionWorkstreamDir; days = $SessionRetentionDays }
 
 # Some more recommendations, you can opt in to this when you override this script.
 if ($AddRecommendedDirectories) {

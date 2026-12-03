@@ -19,6 +19,9 @@ function makeTestCommand([string]$cmd) {
                 root   = $PSScriptRoot
                 trustAgentInstructions = $true
                 test   = "lib/Test-PratLayer.ps1"
+                subprojects = @{
+                    sessionRecord = @{ path = "lib/agents/sessionRecord" }
+                }
                 deploy = {
                     param($project, [hashtable]$CommandParameters = @{})
                     $force = [bool]($CommandParameters['Force'])

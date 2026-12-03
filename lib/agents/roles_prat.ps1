@@ -6,10 +6,18 @@
         core = @(
             'working-with-git', 'run-tests', 'testing', 'windows-edit-recovery',
             'review-changes', 'reviewing-a-pr', 'stepped-review', 'simplify', 'audit-code',
-            'remember', 'reflect', 'you-are-stateless',
-            'plan-format', 'pr-workflow', 'start-plan', 'wrap', 'wrap-session', 'ready-for-user-review', 'land-step',
-            'plan-refine-next-step'
+            'remember', 'reflect', 'you-are-stateless'
         )
+        # Working-coordination plans: creating one, and advancing and closing its units. Opt-in.
+        planWorkflow = @(
+            'plan-format', 'pr-workflow', 'start-plan', 'wrap', 'wrap-session', 'ready-for-user-review', 'land-step',
+            'plan-refine-next-step', 'end-plan'
+        )
+        # Recording the session's plan and workstream id in its session record. A layer that wants every
+        # session to do this lists it in its everyRoleSkillGroups.
+        sessionFocus = @('update-session-focus')
+        # Curating the skills a repo owns, and which roles load them.
+        repoCuration = @('review-repo-skills')
         # Prat-ecosystem development (i.e. working in any pratified projects, such as prat, prefs, de).
         pratDev = @(
             'pratified-dev-loop', 'pratify-a-project', 'working-in-prat', 'pwsh-coding', 'python-patterns',

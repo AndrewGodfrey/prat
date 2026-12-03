@@ -1,27 +1,42 @@
 BeforeAll {
     $scriptToTest = $PSCommandPath.Replace('.Tests.ps1', '.ps1')
+    . "$PSScriptRoot/../agents/sessionWorkstream.ps1"
+    function sessionRecordEntries($result) { @($result | Where-Object { $_.path -eq (Get-SessionWorkstreamDir) }) }
 }
 
 Describe "Get-ManagedDirectories_prat" {
     It "always includes prat's own auto/log at 14 days" {
         $result = @(& $scriptToTest)
 
-        $result | Should -HaveCount 1
-        $result[0].path | Should -BeLike "*prat\auto\log"
-        $result[0].days | Should -Be 14
+        $log = @($result | Where-Object { $_.path -like "*prat\auto\log" })
+        $log | Should -HaveCount 1
+        $log[0].days | Should -Be 14
+    }
+
+    It "sweeps the session records at 30 days by default" {
+        $entries = @(sessionRecordEntries (& $scriptToTest))
+
+        $entries | Should -HaveCount 1
+        $entries[0].days | Should -Be 30
+    }
+
+    It "sweeps the session records at -SessionRetentionDays" {
+        $entries = @(sessionRecordEntries (& $scriptToTest -SessionRetentionDays 77))
+
+        $entries[0].days | Should -Be 77
     }
 
     It "adds nothing else without -AddRecommendedDirectories" {
         $result = @(& $scriptToTest -UserName 'someone')
 
-        $result | Should -HaveCount 1
+        $result | Should -HaveCount 2
     }
 
     It "adds the recommended entries under -AddRecommendedDirectories, for a UserName whose agent-temp dir doesn't exist" {
         $result = @(& $scriptToTest -AddRecommendedDirectories -UserName 'no-such-user-xyz')
 
-        # 1 (auto/log) + 5 (symbol caches) + Downloads + C:\tmp + $env:temp = 9; no agent-temp entry
-        $result | Should -HaveCount 9
+        # 2 (auto/log, session records) + 5 (symbol caches) + Downloads + C:\tmp + $env:temp = 10; no agent-temp entry
+        $result | Should -HaveCount 10
         ($result | Where-Object { $_.path -like '*Downloads*' }) | Should -HaveCount 1
         ($result | Where-Object { $_.path -eq 'C:\tmp' }) | Should -HaveCount 1
         ($result | Where-Object { $_.path -eq $env:temp }) | Should -HaveCount 1
