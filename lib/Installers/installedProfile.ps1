@@ -1,5 +1,10 @@
 #Requires -PSEdition Core, Desktop
 
+if (!(Test-Path -LiteralPath "$home\prat" -PathType Container)) {
+    Write-Host "Prat is not installed on this machine; skipping development environment profile."
+    return
+}
+
 $env:__prat_installedProfileRun = $true
 
 # This file is installed to %userprofile%\Documents\[Windows]Powershell, by Install-PsProfile.ps1.
