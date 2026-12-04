@@ -1,9 +1,12 @@
 # Sets fields of the current agent session's record (lib/agents/sessionRecord), leaving the others alone.
-# Usage: Set-SessionRecord -PlanFile 'C:/path/to/plan.md' [-Harness copilot]
+# Usage: Set-SessionRecord -PlanFile 'C:/path/to/plan.md' [-Harness copilot] [-Step 'Step 3']
+#        Set-SessionRecord -HandedOff   (the session handed its work on to a later one)
 [CmdletBinding()]
 param(
     [string] $PlanFile,
     [string] $Harness,
+    [string] $Step,
+    [switch] $HandedOff,
     [string] $SessionId,
     [string] $WorkstreamDir
 )

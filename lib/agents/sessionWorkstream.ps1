@@ -22,15 +22,16 @@ function Test-AgentSessionId([string] $SessionId) {
 }
 
 # Records what the session is about: the plan it works on, its workstream id, the session it continues (an id
-# or a unique prefix, whose plan and workstream id it copies), or any of them ('' clears one). Changing or
-# clearing a value the record already holds needs -Replace (sessionRecord.py's `focus`). Outputs the CLI's
-# note when a continued session had nothing to copy.
+# or a unique prefix, whose plan and workstream id it copies), or any of them ('' clears one), and a plan step it
+# works on (added to the ones on record). Changing or clearing a value the record already holds needs -Replace
+# (sessionRecord.py's `focus`). Outputs the CLI's note when a continued session had nothing to copy.
 function Set-SessionFocus {
     [CmdletBinding()]
     param(
         [string] $PlanFile,
         [AllowEmptyString()] [string] $WorkstreamId,
         [AllowEmptyString()] [string] $ContinuedFrom,
+        [string] $Step,
         [switch] $Replace,
         [string] $SessionId = (Get-CurrentAgentSessionId),
         [string] $WorkstreamDir = (Get-SessionWorkstreamDir)
@@ -45,25 +46,31 @@ function Set-SessionFocus {
     }
     if ($PSBoundParameters.ContainsKey('WorkstreamId')) { $fieldArgs += "--workstream-id=$WorkstreamId" }
     if ($PSBoundParameters.ContainsKey('ContinuedFrom')) { $fieldArgs += "--continued-from=$ContinuedFrom" }
+    if ($Step) { $fieldArgs += "--step=$Step" }
     if ($Replace) { $fieldArgs += '--replace' }
     invokeSessionRecordCli 'focus' $SessionId $PSCmdlet.GetUnresolvedProviderPathFromPSPath($WorkstreamDir) $fieldArgs
 }
 
-# Sets the fields given, leaving the record's others alone. Invoke-AgentSession.ps1 seeds a session's
-# record with it at launch.
+# Sets the fields given, leaving the record's others alone; -Step adds to the steps on record, and -HandedOff
+# marks the session as having handed its work on to a later one (the wrap-session skill). Invoke-AgentSession.ps1
+# seeds a session's record with it at launch.
 function Set-SessionRecord {
     [CmdletBinding()]
     param(
         [string] $PlanFile,
         [string] $Harness,
+        [string] $Step,
+        [switch] $HandedOff,
         [string] $SessionId = (Get-CurrentAgentSessionId),
         [string] $WorkstreamDir = (Get-SessionWorkstreamDir)
     )
     if (-not $SessionId) { throw "No session id: pass -SessionId, or run inside an agent session." }
 
     $fieldArgs = @()
-    if ($PlanFile) { $fieldArgs += "--plan-file=$PlanFile" }
-    if ($Harness)  { $fieldArgs += "--harness=$Harness" }
+    if ($PlanFile)  { $fieldArgs += "--plan-file=$PlanFile" }
+    if ($Harness)   { $fieldArgs += "--harness=$Harness" }
+    if ($Step)      { $fieldArgs += "--step=$Step" }
+    if ($HandedOff) { $fieldArgs += '--handed-off' }
     invokeSessionRecordCli 'set' $SessionId $PSCmdlet.GetUnresolvedProviderPathFromPSPath($WorkstreamDir) $fieldArgs
 }
 
@@ -111,6 +118,22 @@ function Get-SessionPlanFile {
     if (-not $file -or -not $file.EndsWith('.json')) { return }
     $planFile = (readSessionRecordJson $file)?['planFile']
     if ($planFile -is [string] -and $planFile) { $planFile }
+}
+
+# The session's record as a hashtable (a legacy .txt as its workstream id); $null when it has none or it's
+# unreadable. Reads the file directly, as Get-SessionPlanFile does: pl reads one per session row it shows.
+function Get-SessionRecord {
+    [CmdletBinding()]
+    param(
+        [string] $SessionId = (Get-CurrentAgentSessionId),
+        [string] $WorkstreamDir = (Get-SessionWorkstreamDir)
+    )
+    if (-not (Test-AgentSessionId $SessionId)) { return $null }
+    $file = findSessionRecordFile $SessionId $WorkstreamDir
+    if (-not $file) { return $null }
+    if ($file.EndsWith('.json')) { return readSessionRecordJson $file }
+    $text = Get-Content -LiteralPath $file -Raw -ErrorAction SilentlyContinue
+    @{ workstreamId = "$(($text -split '\r?\n')[0])" }
 }
 
 # The file holding the session's record, looked for in sessionRecord.py's order: the record dir, then the legacy

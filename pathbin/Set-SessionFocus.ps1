@@ -2,12 +2,14 @@
 # (lib/agents/sessionWorkstream.ps1).
 # Usage: Set-SessionFocus -PlanFile 'myrepo/plans/myplan.md' [-WorkstreamId 'myproj-123'] [-Replace]
 #        Set-SessionFocus -ContinuedFrom '<session id or unique prefix>'
+#        Set-SessionFocus -Step 'Step 3'   (a plan step this session works on; added to the ones on record)
 #        ('' clears a field; changing or clearing a held value needs -Replace)
 [CmdletBinding()]
 param(
     [string] $PlanFile,
     [AllowEmptyString()] [string] $WorkstreamId,
     [AllowEmptyString()] [string] $ContinuedFrom,
+    [string] $Step,
     [switch] $Replace,
     [string] $SessionId,
     [string] $WorkstreamDir

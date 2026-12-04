@@ -1098,7 +1098,7 @@ commit-grant:
         $result = Get-PlanState $path
         $result.State    | Should -Be 'ready-to-implement'
         $result.Workflow | Should -Be 'step-review'
-        (readRaw $path) | Should -Match '(?m)^  state: ready-to-implement\r?\nworkflow: step-review\r?\ncommit-grant:'
+        (readRaw $path) | Should -Match '(?m)^  state: ready-to-implement\r?\n(  state-changed: .*\r?\n)?workflow: step-review\r?\ncommit-grant:'
     }
 
     It "reads a mode from a plan with no current-unit block" {
@@ -1171,5 +1171,62 @@ Describe "legacy state spellings" {
         $raw = readRaw $path
         $raw | Should -Match '(?m)^  state: ready-to-implement'
         $raw | Should -Not -Match 'checkpointed'
+    }
+}
+
+Describe "state-changed" {
+    BeforeEach {
+        Mock Get-PlanStateNow { [datetime]::new(2026, 12, 3, 10, 0, 0, [DateTimeKind]::Utc) }
+    }
+
+    It "stamps a state change, in UTC, under current-unit, and reads it back" {
+        $path = "$script:testDriveRoot/changed-state.md"
+        writeRaw $path "---`ncurrent-unit:`n  first: `"Step 1: alpha`"`n  state: ready-to-refine`n---`n# Plan`n`n## Step 1: alpha`n"
+
+        Set-PlanState -PlanFile $path -State ready-to-implement | Out-Null
+
+        (readRaw $path) | Should -Match '(?m)^current-unit:\n(  .*\n)*  state-changed: "?2026-12-03T10:00:00Z"?$'
+        (Get-PlanState $path).StateChanged | Should -Be '2026-12-03T10:00:00Z'
+    }
+
+    It "stamps a pointer move: <case>" -ForEach @(
+        @{ case = '-Advance'; setArgs = @{ Advance = $true } }
+        @{ case = '-First';   setArgs = @{ First = 'Step 2: beta' } }
+    ) {
+        $path = "$script:testDriveRoot/changed-pointer-$($case.TrimStart('-')).md"
+        writeRaw $path "---`ncurrent-unit:`n  first: `"Step 1: alpha`"`n  state: ready-for-user-review`n---`n# Plan`n`n## Step 1: alpha`n`n## Step 2: beta`n"
+
+        Set-PlanState -PlanFile $path @setArgs | Out-Null
+
+        (Get-PlanState $path).StateChanged | Should -Be '2026-12-03T10:00:00Z'
+    }
+
+    It "stamps the last step's close, which lands at ready-for-user-review" {
+        $path = "$script:testDriveRoot/changed-last.md"
+        writeRaw $path "---`ncurrent-unit:`n  first: `"Step 9: gone`"`n  state: ready-to-implement`n---`n# Plan`n"
+
+        Set-PlanState -PlanFile $path -Advance | Out-Null
+
+        (Get-PlanState $path).StateChanged | Should -Be '2026-12-03T10:00:00Z'
+    }
+
+    It "keeps the stamp when neither state nor pointer changes: <case>" -ForEach @(
+        @{ case = 'same state'; setArgs = @{ State = 'ready-to-refine' } }
+        @{ case = 'workflow';   setArgs = @{ Workflow = 'step-review' } }
+        @{ case = 'no-op';      setArgs = @{} }
+    ) {
+        $path = "$script:testDriveRoot/changed-keep-$($case -replace ' ', '-').md"
+        writeRaw $path "---`ncurrent-unit:`n  first: `"Step 1: alpha`"`n  state: ready-to-refine`n  state-changed: `"2026-11-01T08:00:00Z`"`n---`n# Plan`n`n## Step 1: alpha`n"
+
+        Set-PlanState -PlanFile $path @setArgs | Out-Null
+
+        (Get-PlanState $path).StateChanged | Should -Be '2026-11-01T08:00:00Z'
+    }
+
+    It "reads none from a plan that predates the stamp" {
+        $path = "$script:testDriveRoot/changed-none.md"
+        writeRaw $path "---`ncurrent-unit:`n  first: `"Step 1: alpha`"`n  state: ready-to-refine`n---`n# Plan`n"
+
+        (Get-PlanState $path).StateChanged | Should -BeNullOrEmpty
     }
 }

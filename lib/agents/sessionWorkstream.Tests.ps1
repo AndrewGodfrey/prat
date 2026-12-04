@@ -93,6 +93,14 @@ Describe "sessionWorkstream" {
 
             "$out" | Should -BeLike '*8588fa14-b2b7-462c-a6dc-fa6374f2a48a*only the link*'
         }
+
+        It "-Step adds a step to the ones the session worked on" {
+            $dir = "TestDrive:\focus-step"
+            Set-SessionFocus -Step 'Step 1: first' -SessionId $script:sid -WorkstreamDir $dir
+            Set-SessionFocus -Step 'Step 2' -SessionId $script:sid -WorkstreamDir $dir
+
+            (Get-SessionRecord -SessionId $script:sid -WorkstreamDir $dir).steps | Should -Be @('Step 1', 'Step 2')
+        }
     }
 
     Context "Read-SessionWorkstreamId" {
@@ -193,6 +201,61 @@ Describe "sessionWorkstream" {
 
         It "throws when the CLI rejects the session id" {
             { Set-SessionRecord -Harness 'x' -SessionId '..\evil' -WorkstreamDir "TestDrive:\rec-evil" } | Should -Throw '*Invalid session id*'
+        }
+
+        It "-Step adds a step, and -HandedOff marks the session handed off" {
+            $dir = "TestDrive:\rec-step"
+            Set-SessionRecord -Harness 'claude' -Step 'Step 3: x' -SessionId $script:sid -WorkstreamDir $dir
+            Set-SessionRecord -HandedOff -SessionId $script:sid -WorkstreamDir $dir
+
+            $record = Get-SessionRecord -SessionId $script:sid -WorkstreamDir $dir
+            $record.harness   | Should -Be 'claude'
+            $record.steps     | Should -Be @('Step 3')
+            $record.handedOff | Should -Not -BeNullOrEmpty
+        }
+    }
+
+    Context "Get-SessionRecord" {
+        It "returns the record's fields, a single step still as a list" {
+            $dir = "TestDrive:\get-record"
+            Set-SessionRecord -PlanFile 'C:/plans/g.md' -Step 'Step 1' -SessionId $script:sid -WorkstreamDir $dir
+
+            $record = Get-SessionRecord -SessionId $script:sid -WorkstreamDir $dir
+            $record.planFile     | Should -Be 'C:/plans/g.md'
+            , $record.steps      | Should -BeOfType [object[]]
+            @($record.steps)     | Should -Be @('Step 1')
+        }
+
+        It "reads a legacy .txt as the workstream id it holds" {
+            $dir = "TestDrive:\get-legacy"
+            New-Item -ItemType Directory $dir | Out-Null
+            Set-Content "$dir\$($script:sid).txt" "ws-old`nsecond line" -NoNewline
+
+            $record = Get-SessionRecord -SessionId $script:sid -WorkstreamDir $dir
+            $record.Keys         | Should -Be @('workstreamId')
+            $record.workstreamId | Should -Be 'ws-old'
+        }
+
+        It "returns nothing for a missing, malformed or invalid session: <case>" -ForEach @(
+            @{ case = 'no session id'; sessionId = '';         content = $null }
+            @{ case = 'invalid id';    sessionId = '..\x';     content = $null }
+            @{ case = 'no record';     sessionId = 'norecord'; content = $null }
+            @{ case = 'bad json';      sessionId = 'badjson';  content = '{not json' }
+            @{ case = 'not an object'; sessionId = 'array';    content = '[1, 2]' }
+        ) {
+            $dir = "TestDrive:\get-none-$([guid]::NewGuid())"
+            New-Item -ItemType Directory $dir | Out-Null
+            if ($content) { Set-Content "$dir\$sessionId.json" $content }
+
+            Get-SessionRecord -SessionId $sessionId -WorkstreamDir $dir | Should -BeNullOrEmpty
+        }
+
+        It "defaults to the current agent session, in the record dir" {
+            Mock Get-CurrentAgentSessionId { 'from-helper' }
+            Mock Get-SessionWorkstreamDir { (New-Item -ItemType Directory "TestDrive:\get-default" -Force).FullName }
+            Set-SessionRecord -Harness 'pi' -SessionId 'from-helper' -WorkstreamDir "TestDrive:\get-default"
+
+            (Get-SessionRecord).harness | Should -Be 'pi'
         }
     }
 
@@ -333,6 +396,16 @@ Describe "sessionWorkstream" {
             & "$PSScriptRoot/../../pathbin/Set-SessionRecord.ps1" -Harness 'copilot' -WorkstreamDir $dir
 
             (Get-Content "$dir\from-helper.json" -Raw | ConvertFrom-Json).harness | Should -Be 'copilot'
+        }
+
+        It "passes -Step and -HandedOff on" {
+            $dir = (New-Item -ItemType Directory "TestDrive:\wrapper-step").FullName
+            & "$PSScriptRoot/../../pathbin/Set-SessionFocus.ps1" -Step 'Step 1' -SessionId $script:sid -WorkstreamDir $dir
+            & "$PSScriptRoot/../../pathbin/Set-SessionRecord.ps1" -Step 'Step 2' -HandedOff -SessionId $script:sid -WorkstreamDir $dir
+
+            $record = Get-SessionRecord -SessionId $script:sid -WorkstreamDir $dir
+            $record.steps     | Should -Be @('Step 1', 'Step 2')
+            $record.handedOff | Should -Not -BeNullOrEmpty
         }
     }
 }

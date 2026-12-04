@@ -8,7 +8,10 @@
 #    liveCwdMatch, headlessFlag, and the session-log adapters: sessionInfo ({ param($sessionId) }, the
 #    session's info, or $null with no log) and sessionModel ({ param($path) }, the model it last ran, or $null).
 #    A harness with no sessionInfo is launchable but not resumable through pl.
-#  - Invoke-AgentSession.ps1: supportsAddDir, contextArgStyle, additionalArgs, commitGrantArgs.
+#  - Invoke-AgentSession.ps1: supportsAddDir, contextArgStyle, additionalArgs, commitGrantArgs, and the session-log
+#    adapter resolveSessionId ({ param($ref) }, the full id of the one session a `--resume` prefix names, or $null
+#    when none or several match), for a harness whose --resume takes a prefix.
+#
 #    copilot has its own case there (a file-based context injection these properties can't express).
 #  - Get-CurrentAgentSessionId: sessionIdEnvVar, the variable the harness sets in its agent shells.
 #

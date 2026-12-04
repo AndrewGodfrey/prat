@@ -13,6 +13,7 @@ BeforeAll {
     # layers are left out. For `Mock Get-AgentHarnessContributions`.
     . "$PSScriptRoot/agentHarnesses.ps1"
     . "$PSScriptRoot/sessionWorkstream.ps1"
+    . "$PSScriptRoot/PlanState.ps1"
     function harnessLayers([hashtable] $harnesses = @{}) {
         @((& "$PSScriptRoot/harnesses_prat.ps1"), @{ harnesses = $harnesses })
     }
@@ -257,6 +258,106 @@ Describe "Invoke-AgentSession" {
 
             Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like '*no such plan*' }
             $captured.allArgs | Should -Contain $sid
+        }
+
+        It "seeds the plan's next-step pointer as a step the session works on" {
+            $pointed = (New-Item "TestDrive:/plans-seed/pointed.md" -ItemType File -Force -Value (
+                "---`ncurrent-unit:`n  first: `"Step 2: two`"`n  state: ready-to-implement`n---`n# p`n`n## Step 2: two`n")).FullName
+
+            & $script -Harness 'claude' -LaunchHook $hook -Context $ctx -PlanFile $pointed '--resume' $sid
+
+            Should -Invoke Set-SessionRecord -Times 1 -Exactly -ParameterFilter {
+                $SessionId -eq $sid -and $PlanFile -eq $pointed -and $Step -eq 'Step 2: two'
+            }
+        }
+
+        It "seeds no step when the plan has no pointer" {
+            & $script -Harness 'claude' -LaunchHook $hook -Context $ctx -PlanFile $plan '--session-id' $sid
+
+            Should -Invoke Set-SessionRecord -Times 1 -Exactly -ParameterFilter { $SessionId -eq $sid -and -not $Step }
+        }
+
+        It "warns and seeds without a step when the plan can't be read" {
+            Mock Get-PlanState { throw 'bad frontmatter' }
+            Mock Write-Warning { }
+
+            & $script -Harness 'claude' -LaunchHook $hook -Context $ctx -PlanFile $plan '--session-id' $sid
+
+            Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like '*bad frontmatter*' }
+            Should -Invoke Set-SessionRecord -Times 1 -Exactly -ParameterFilter { $PlanFile -eq $plan -and -not $Step }
+        }
+
+        It "tells a fresh copilot session its step too" {
+            $pointed = (New-Item "TestDrive:/plans-seed/it's.md" -ItemType File -Force -Value (
+                "---`ncurrent-unit:`n  first: `"Step 3: it's`"`n  state: ready-to-refine`n---`n# p`n`n## Step 3: it's`n")).FullName
+
+            & $script -Harness 'copilot' -LaunchHook $hook -Context $ctx -PlanFile $pointed
+
+            $captured.instructions | Should -BeLike "*-Harness copilot -Step 'Step 3: it''s'*"
+        }
+    }
+
+    Context "a resume that names its session by a prefix" {
+        BeforeAll {
+            $roleDir = (New-Item "TestDrive:/role-prefix" -ItemType Directory).FullName
+            $ctx     = New-MockCtx -RoleDir $roleDir
+            $full    = '03118d9f-10ec-4cdb-a7e5-42f0a47ca36c'
+        }
+        BeforeEach {
+            $captured = @{ refs = [System.Collections.Generic.List[string]]::new() }
+            $hook = { param($resumeSid, $allArgs) $captured.resumeSid = $resumeSid; $captured.allArgs = $allArgs }
+            Mock Get-AgentHarnessContributions {
+                harnessLayers @{ resolvetool = @{ resolveSessionId = { param($ref)
+                    $captured.refs.Add($ref)
+                    if ($full.StartsWith($ref)) { $full } else { $null } } } }
+            }
+        }
+
+        It "runs the harness, and seeds the record, under the full id: <form>" -ForEach @(
+            @{ form = '--resume <prefix>'; launchArgs = @('--resume', '03118d9f'); expected = @('--resume', '03118d9f-10ec-4cdb-a7e5-42f0a47ca36c') }
+            @{ form = '--resume=<prefix>'; launchArgs = @('--resume=03118d9f');    expected = @('--resume=03118d9f-10ec-4cdb-a7e5-42f0a47ca36c') }
+        ) {
+            & $script -Harness 'resolvetool' -LaunchHook $hook -Context $ctx 'someArg' @launchArgs
+
+            @($captured.allArgs) | Should -Be (@('someArg') + $expected)
+            Should -Invoke Set-SessionRecord -Times 1 -Exactly -ParameterFilter { $SessionId -eq $full }
+        }
+
+        It "gives the hook the full id as resumeSid" {
+            & $script -Harness 'resolvetool' -LaunchHook $hook -Context $ctx '--resume' '03118d9f'
+
+            $captured.resumeSid | Should -Be $full
+        }
+
+        It "passes a prefix the adapter can't resolve through unchanged" {
+            & $script -Harness 'resolvetool' -LaunchHook $hook -Context $ctx '--resume' 'ffff'
+
+            $captured.refs       | Should -Be @('ffff')
+            @($captured.allArgs) | Should -Be @('--resume', 'ffff')
+        }
+
+        It "never resolves --session-id, which names a new session" {
+            & $script -Harness 'resolvetool' -LaunchHook $hook -Context $ctx '--session-id' '03118d9f'
+
+            $captured.refs.Count | Should -Be 0
+            @($captured.allArgs) | Should -Be @('--session-id', '03118d9f')
+        }
+
+        It "doesn't hand the adapter a ref that isn't a session id" {
+            & $script -Harness 'resolvetool' -LaunchHook $hook -Context $ctx '--resume' '..\evil'
+
+            $captured.refs.Count | Should -Be 0
+            @($captured.allArgs) | Should -Be @('--resume', '..\evil')
+        }
+
+        It "warns and launches with the ref as given when the adapter fails" {
+            Mock Get-AgentHarnessContributions { harnessLayers @{ resolvetool = @{ resolveSessionId = { param($ref) throw 'log dir unreadable' } } } }
+            Mock Write-Warning { }
+
+            & $script -Harness 'resolvetool' -LaunchHook $hook -Context $ctx '--resume' '03118d9f'
+
+            Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like '*03118d9f*log dir unreadable*' }
+            @($captured.allArgs) | Should -Be @('--resume', '03118d9f')
         }
     }
 

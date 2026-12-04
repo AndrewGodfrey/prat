@@ -1,8 +1,8 @@
 ---
 name: ready-for-user-review
-description: Use before the end of the turn where you have completed coding for the active unit
-  of work, and tests are green. Or, when picking up a plan already in ready-for-user-review state
-  (see "Review mode").
+description: Invoke at the end of the turn where you complete coding for the active unit of work,
+  and tests are green — this is the agent's own transition, not a user request. Also use when picking
+  up a plan already in ready-for-user-review state (see "Review mode").
 ---
 
 The "active plan" is the plan file most relevant to this session — infer from context, or ask if

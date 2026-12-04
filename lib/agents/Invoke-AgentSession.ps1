@@ -23,13 +23,29 @@ param(
 # — is a real element, not $null, so it passes through untouched.)
 if ($null -eq $PassThroughArgs) { $PassThroughArgs = @() }
 
-$resumeSid = $null
-for ($i = 0; $i -lt $PassThroughArgs.Count - 1; $i++) {
-    if ($PassThroughArgs[$i] -eq '--resume') { $resumeSid = $PassThroughArgs[$i + 1]; break }
-}
-
 . "$PSScriptRoot/agentHarnesses.ps1"
 . "$PSScriptRoot/sessionWorkstream.ps1"
+
+# The resume's session ref, rewritten to the full id when it's a prefix the harness's `resolveSessionId` adapter
+# resolves: the record is keyed by the full id, and pl's live scan matches only a full one on the command line.
+# A ref it can't resolve (none or several match) passes through, for the harness to report. `--session-id`
+# names a new session, so it's never resolved.
+function resolveResumeArgs([string[]] $launchArgs, $descriptor) {
+    $resolved = @($launchArgs)
+    if (-not ($descriptor -and $descriptor.resolveSessionId)) { return ,$resolved }
+    for ($i = 0; $i -lt $resolved.Count; $i++) {
+        if (($resolved[$i] -eq '--resume') -and (($i + 1) -lt $resolved.Count)) { $at = $i + 1; $ref = $resolved[$at]; $form = '{0}' }
+        elseif ($resolved[$i] -match '^--resume=(.+)$')                       { $at = $i;     $ref = $Matches[1];     $form = '--resume={0}' }
+        else { continue }
+        if (Test-AgentSessionId $ref) {
+            # A failing adapter leaves the ref as given rather than blocking the launch.
+            try { $full = & $descriptor.resolveSessionId $ref } catch { Write-Warning "Couldn't resolve session '$ref': $_"; $full = $null }
+            if ($full -and $full -ne $ref) { $resolved[$at] = $form -f $full }
+        }
+        break
+    }
+    return ,$resolved
+}
 
 # The session id the launcher put on the harness's command line: pl's `--session-id <id>` on a fresh launch
 # (not copilot's: pl can't choose its id), `--resume <id>`, or copilot's `--resume=<id>`. $null for none.
@@ -65,6 +81,12 @@ function getCommitGrantProse([string] $branch, [string[]] $repoPaths) {
 }
 
 $harnessDescriptor = getHarnessDescriptor $Harness
+$PassThroughArgs   = resolveResumeArgs $PassThroughArgs $harnessDescriptor
+
+$resumeSid = $null
+for ($i = 0; $i -lt $PassThroughArgs.Count - 1; $i++) {
+    if ($PassThroughArgs[$i] -eq '--resume') { $resumeSid = $PassThroughArgs[$i + 1]; break }
+}
 
 # Copilot's --add-dir also trusts the target repo's .github skills and agents, bypassing the role's
 # curated repoSkills/repoAgents lists. Its launch hook must grant target-repo file access separately.
@@ -118,12 +140,21 @@ try {
     Write-Warning "Sync-RoleAgents failed: $_"
 }
 
+# The step the plan's pointer names, recorded as one the session works on. Read here rather than passed in by pl:
+# it's the same instant, and a session resumed onto the pointer is now working on that step too. PlanState.ps1 loads
+# only for a launch with a plan: it adds ~35 ms, and the first read ~50 ms (measured 2026-12-03).
+$launchStep = $null
+if ($PlanFile) {
+    . "$PSScriptRoot/PlanState.ps1"
+    try { $launchStep = (Get-PlanState -PlanFile $PlanFile).First } catch { Write-Warning "Couldn't read the plan's next step: $_" }
+}
+
 # Seed the session's record before the hook, so the statusline's first render finds it. planFile only when one was
 # given: a bare resume mustn't clear the plan the record holds. A seeding failure shouldn't block the session.
 $launchSessionId = getLaunchSessionId $PassThroughArgs
 if ($launchSessionId) {
     try {
-        Set-SessionRecord -SessionId $launchSessionId -Harness $Harness -PlanFile $PlanFile
+        Set-SessionRecord -SessionId $launchSessionId -Harness $Harness -PlanFile $PlanFile -Step $launchStep
         if ($ContinuedFrom) {
             # The launch's plan goes in explicitly, so a predecessor on record with another plan can't make
             # focus refuse the whole write. Its note (the predecessor had nothing to copy) is for an agent.
@@ -137,10 +168,11 @@ if ($launchSessionId) {
 } elseif ($Harness -eq 'copilot' -and $PlanFile) {
     # A fresh copilot launch: its session id exists only once it runs, so the session seeds its own record.
     $quotedPlan     = $PlanFile -replace "'", "''"
+    $stepArg        = if ($launchStep) { " -Step '$($launchStep -replace "'", "''")'" } else { '' }
     $contextMessage = (@($contextMessage, (@(
         '# Session plan'
         ''
-        "Before anything else, run ``Set-SessionRecord -PlanFile '$quotedPlan' -Harness copilot`` (on PATH) once, to " +
+        "Before anything else, run ``Set-SessionRecord -PlanFile '$quotedPlan' -Harness copilot$stepArg`` (on PATH) once, to " +
         'record this session''s plan. It prints nothing on success. If it fails, report that and carry on.'
     ) -join "`n")) | Where-Object { $_ }) -join "`n`n"
 }

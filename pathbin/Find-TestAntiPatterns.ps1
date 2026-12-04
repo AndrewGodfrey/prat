@@ -8,6 +8,7 @@
 #     (indicating the original value is not saved before mutation)
 #   - Write cmdlets (Set-Content, Add-Content, Out-File, New-Item) targeting $home paths
 #     (indicating tests that write to real user directories instead of TestDrive)
+#   - Set-Variable HOME in a file that never saves $HOME (HOME is AllScope, so the change is process-wide)
 #
 # Exits with code 1 if any findings are reported.
 #
@@ -118,6 +119,18 @@ function Find-TestAntiPatternsInContent {
     }
     if ($homeWriteLines.Count -gt 0) {
         $findings.Add("write cmdlet with `$home path $(fmtLines $homeWriteLines): $RelPath")
+    }
+
+    # Check 3: HOME replaced (Set-Variable HOME ... -Force) in a file that never saves $HOME. HOME is AllScope, so even
+    # a replacement inside `& { }` reaches every later test in the process.
+    $homeSetLines = [System.Collections.Generic.List[int]]::new()
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        $line = $lines[$i]
+        if ($line -match '#\s*TestAntiPatternOK') { continue }
+        if ($line -match '(?i)^[^#]*\bSet-Variable\s+(-Name\s+)?[''"]?HOME\b') { $homeSetLines.Add($i + 1) }
+    }
+    if ($homeSetLines.Count -gt 0 -and $filteredContent -notmatch '(?i)=\s*\$HOME\b') {
+        $findings.Add("HOME replaced without a save (it's AllScope) $(fmtLines $homeSetLines): $RelPath")
     }
 
     return $findings

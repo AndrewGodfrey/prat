@@ -1,13 +1,13 @@
 ---
 name: update-session-focus
-description: Record the current session's plan and workstream ID when either becomes known or changes, on resume or handoff, when the session continues an earlier one, or when the user asks.
+description: Record the current session's plan and workstream ID when either becomes known or changes, on resume or handoff, when the session continues an earlier one, when it starts work on another step of its plan, or when the user asks.
 ---
 
 # Update session focus
 
 `Set-SessionFocus` (on PATH) records what the session is about in its record: `-PlanFile <path>`,
-`-WorkstreamId '<id>'`, or both. It finds the session from the harness's environment, and prints nothing on success (except
-`-ContinuedFrom`'s note, below).
+`-WorkstreamId '<id>'`, or both, and `-Step` for a plan step. It finds the session from the harness's environment,
+and prints nothing on success (except `-ContinuedFrom`'s note, below).
 Several sessions can share one workstream.
 
 ## When, and with what
@@ -22,6 +22,9 @@ Several sessions can share one workstream.
   work"): `-ContinuedFrom '<the id or prefix given>'`. It copies that session's plan and workstream ID, and records
   the link. If it reports that only the link was recorded, record the plan you find while reading that session with
   `-PlanFile`.
+- **This session starts work on another step of its plan** (e.g. after `/wrap` moved the plan's pointer, the user
+  asks for the next step): `-Step 'Step N'`, the step's heading or its `Step N` label. Steps accumulate: this adds
+  one, never refuses. A launcher records the step a session was launched on.
 
 Otherwise, never create a workstream ID or infer one from the conversation; with none known, change nothing.
 

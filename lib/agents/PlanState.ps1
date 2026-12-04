@@ -22,6 +22,7 @@ using module ..\PratBase\PratBase.psd1
 # batched one, since neither end can be inferred from the other.
 #
 # `state` is the unit's phase and nothing else (see ConvertTo-CanonicalPlanState for the values).
+# `state-changed` is when `state` or the pointer last changed (UTC), stamped by Set-PlanState itself.
 #
 # Read side also accepts the pre-rename `current-step: { name, state }` shape and the pre-rename
 # state spellings, for plans not yet migrated (e.g. on a machine where this file hasn't landed yet).
@@ -86,7 +87,7 @@ function ConvertTo-CanonicalPlanState([string] $State) {
 }
 
 function ConvertFrom-PlanFrontmatterYaml([string[]] $Lines) {
-    $result = [ordered]@{ State = $null; First = $null; Last = $null; Refined = @()
+    $result = [ordered]@{ State = $null; First = $null; Last = $null; StateChanged = $null; Refined = @()
                           Workflow = $null; Automatable = $null; CommitBranch = $null; CommitRepos = @() }
     $i = 0
     while ($i -lt $Lines.Count) {
@@ -98,6 +99,7 @@ function ConvertFrom-PlanFrontmatterYaml([string[]] $Lines) {
                 if     ($k -eq 'first') { $result.First = ConvertFrom-PlanYamlScalar $v }
                 elseif ($k -eq 'last')  { $result.Last  = ConvertFrom-PlanYamlScalar $v }
                 elseif ($k -eq 'state') { $result.State  = ConvertFrom-PlanYamlScalar $v }
+                elseif ($k -eq 'state-changed') { $result.StateChanged = ConvertFrom-PlanYamlScalar $v }
                 $j++
             }
             $i = $j - 1
@@ -165,6 +167,7 @@ function ConvertTo-PlanFrontmatterYaml([hashtable] $Frontmatter) {
         if ($first) { $out += "  first: $(ConvertTo-PlanYamlScalar $first)" }
         if ($last -and $last -ne $first) { $out += "  last: $(ConvertTo-PlanYamlScalar $last)" }
         if ($Frontmatter.State) { $out += "  state: $($Frontmatter.State)" }
+        if ($Frontmatter.StateChanged) { $out += "  state-changed: $(ConvertTo-PlanYamlScalar $Frontmatter.StateChanged)" }
     }
     if ($Frontmatter.Workflow) { $out += "workflow: $($Frontmatter.Workflow)" }
     if ($Frontmatter.Automatable) { $out += "automatable: $($Frontmatter.Automatable)" }
@@ -195,7 +198,7 @@ function Get-PlanLines([LineArray] $LineArray) {
 # If no frontmatter block is present, Range is the empty range @{idxFirst=0; idxLast=-1} - i.e.
 # where ReplaceLines should insert a new one.
 function Find-PlanFrontmatter([LineArray] $LineArray) {
-    $fm = [ordered]@{ State = $null; First = $null; Last = $null; Refined = @()
+    $fm = [ordered]@{ State = $null; First = $null; Last = $null; StateChanged = $null; Refined = @()
                       Workflow = $null; Automatable = $null; CommitBranch = $null; CommitRepos = @() }
     $range = @{ idxFirst = 0; idxLast = -1 }
 
@@ -242,6 +245,8 @@ function Get-PlanState([string] $PlanFile) {
         State    = $found.Frontmatter.State
         First    = $found.Frontmatter.First
         Last     = $found.Frontmatter.Last
+        # When the state or pointer last changed (UTC, ISO 8601), or $null in a plan that predates the stamp.
+        StateChanged = $found.Frontmatter.StateChanged
         Refined  = @($found.Frontmatter.Refined)
         Workflow = $found.Frontmatter.Workflow
         Automatable = $found.Frontmatter.Automatable
@@ -298,6 +303,7 @@ function Set-PlanState {
     $found = Find-PlanFrontmatter $la
     $fm = $found.Frontmatter
     $range = $found.Range
+    $before = @{ State = $fm.State; First = $fm.First; Last = $fm.Last }
 
     if ($Advance) {
         $bodyRange = @{ idxFirst = $range.idxLast + 1; idxLast = $la.GetLineCount() - 1 }
@@ -310,6 +316,7 @@ function Set-PlanState {
                 # is what the user reviews (the branch), so it lands at ready-for-user-review,
                 # leaving the pointer on the closed step, rather than throwing.
                 $fm.State = 'ready-for-user-review'
+                Set-PlanStateChanged $fm $before
                 Write-PlanFrontmatter $PlanFile $la $range $fm
                 return (Get-PlanState $PlanFile)
             }
@@ -392,10 +399,20 @@ function Set-PlanState {
     if ($PSBoundParameters.ContainsKey('CommitBranch')) { $fm.CommitBranch = $CommitBranch }
     if ($PSBoundParameters.ContainsKey('CommitRepos')) { $fm.CommitRepos = @($CommitRepos) }
 
-
+    Set-PlanStateChanged $fm $before
     Write-PlanFrontmatter $PlanFile $la $range $fm
     return Get-PlanState $PlanFile
 }
+
+# Stamps $fm with now when its state or pointer differs from $before. pl reads it: a session last active before the
+# stamp was superseded by whatever moved the unit on (another session, or a hand edit through pl's S).
+function Set-PlanStateChanged($fm, $before) {
+    if ($fm.State -ne $before.State -or $fm.First -ne $before.First -or $fm.Last -ne $before.Last) {
+        $fm.StateChanged = (Get-PlanStateNow).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+    }
+}
+
+function Get-PlanStateNow { [datetime]::UtcNow }   # thin wrapper so tests can mock it
 
 # Maps plan lifecycle state to a display stage label — "what is happening", not the stored state
 # itself. A state with no recognized label, or none at all, keeps 'planning': that's where initial

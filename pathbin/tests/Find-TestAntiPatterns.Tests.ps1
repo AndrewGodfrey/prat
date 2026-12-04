@@ -175,6 +175,40 @@ Describe "Find-TestAntiPatternsInContent" {
         }
     }
 
+    Context "HOME replaced without a save" {
+        BeforeAll {
+            # Split so the scanner doesn't flag this test file itself.
+            $script:sv = 'Set-Variable ' + 'HOME'
+        }
+
+        It "flags replacing HOME when the file never saves `$HOME (it's AllScope: the change is process-wide)" {
+            $content = "# preamble" + [Environment]::NewLine + "& { $($script:sv) -Value 'C:/fixture' -Force }"
+            $result = @(Find-TestAntiPatternsInContent $content "t.Tests.ps1")
+
+            $result | Should -HaveCount 1
+            $result[0] | Should -Match 'HOME.*line 2.*t\.Tests\.ps1'
+        }
+
+        It "flags the -Name form too" {
+            $result = @(Find-TestAntiPatternsInContent ('Set-Variable -Name ' + "HOME -Value 'C:/fixture' -Force") "t.Tests.ps1")
+
+            $result | Should -HaveCount 1
+        }
+
+        It "does not flag it when the file saves `$HOME to restore it" {
+            $content = ('$script:realHome = $' + 'HOME') + [Environment]::NewLine + "& { $($script:sv) -Value 'C:/fixture' -Force }"
+            $result = @(Find-TestAntiPatternsInContent $content "t.Tests.ps1")
+
+            $result | Should -HaveCount 0
+        }
+
+        It "does not flag a variable whose name only starts with HOME" {
+            $result = @(Find-TestAntiPatternsInContent ("Set-Variable HOMEDIR -Value 'x'") "t.Tests.ps1")
+
+            $result | Should -HaveCount 0
+        }
+    }
+
     Context "multiple finding types" {
         BeforeAll { $script:h = '$' + 'home' }
 

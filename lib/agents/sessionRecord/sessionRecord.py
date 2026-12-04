@@ -1,5 +1,5 @@
-"""One record per agent session: its workstream id, the plan it works on, the harness running it, and the session
-it continues.
+"""One record per agent session: its workstream id, the plan it works on and the steps of it the session worked on,
+the harness running it, the session it continues, and when it handed its work on to a later session.
 
 Each record is `<sessionId>.json` in `default_dir()`. Python callers import this module; pwsh callers
 run it as a CLI (`set`, `focus`, `get`, `dir`), except the reads agent-statusline.ps1 needs, which read the file
@@ -14,10 +14,14 @@ import os
 import re
 import sys
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from datetime import datetime, timezone
 from pathlib import Path
 
-FIELDS = ("workstreamId", "planFile", "harness", "continuedFrom")
+FIELDS = ("workstreamId", "planFile", "harness", "continuedFrom", "handedOff")
+
+# Get-PlanStepId's pattern (prat/lib/agents/PlanState.ps1), which pl compares these labels with.
+_STEP_LABEL = re.compile(r"^(Step\s+[^\s:]+)")
 
 # sessionWorkstream.ps1's Get-SessionWorkstreamDir names the same dir; sessionWorkstream.Tests.ps1 checks they agree.
 _DEFAULT_DIR = Path(os.path.abspath(__file__)).parents[3] / "auto" / "sessionWorkstreams"
@@ -48,9 +52,11 @@ def read(session_id: str, record_dir: Path | str | None = None) -> dict:
     return {}
 
 
-def update(session_id: str, changes: dict[str, str], record_dir: Path | str | None = None) -> None:
+def update(session_id: str, changes: dict[str, str], record_dir: Path | str | None = None, *,
+           add_steps: Iterable[str] = ()) -> None:
     """Sets each field in `changes`; an empty value removes the field, and a record left with no fields is
-    deleted. Always writes the .json form, and deletes a legacy .txt."""
+    deleted. Appends each of `add_steps` to `steps` as its label (`step_label`), unless already listed. Always
+    writes the .json form, and deletes a legacy .txt."""
     unknown = set(changes) - set(FIELDS)
     if unknown:
         raise ValueError(f"Unknown field(s): {', '.join(sorted(unknown))}")
@@ -61,6 +67,13 @@ def update(session_id: str, changes: dict[str, str], record_dir: Path | str | No
             record[field] = value
         else:
             record.pop(field, None)
+    steps = record.get("steps", [])
+    for step in add_steps:
+        label = step_label(step)
+        if label and label.casefold() not in (s.casefold() for s in steps):
+            steps = [*steps, label]
+    if steps:
+        record["steps"] = steps
     if record:
         json_path.parent.mkdir(parents=True, exist_ok=True)
         # Replaced whole, so a reader (the statusline polls) never sees a half-written file.
@@ -77,12 +90,21 @@ def update(session_id: str, changes: dict[str, str], record_dir: Path | str | No
     txt_path.unlink(missing_ok=True)
 
 
+def step_label(step: str) -> str:
+    """The `Step N` label a step is known by across a title rename: PlanState.ps1's Get-PlanStepId, keeping the
+    written case. A ref that isn't a step heading is kept whole; whitespace is collapsed either way."""
+    m = _STEP_LABEL.match(step.strip())
+    return " ".join((m.group(1) if m else step).split())
+
+
 def focus(session_id: str, *, plan_file: str | None = None, workstream_id: str | None = None,
-          continued_from: str | None = None, replace: bool = False, record_dir: Path | str | None = None) -> str:
+          continued_from: str | None = None, step: str | None = None, replace: bool = False,
+          record_dir: Path | str | None = None) -> str:
     """Records what the session is about, once an agent recognizes it: the plan it works on, its workstream id,
-    the session it continues, or any of them ("" clears). Refuses, writing nothing, to change or clear a field
-    that holds another value unless `replace`; setting the value already held is a no-op. A plan must exist, and
-    is stored as its real path.
+    the session it continues, or any of them ("" clears), and a plan step it works on. Refuses, writing nothing,
+    to change or clear a field that holds another value unless `replace`; setting the value already held is a
+    no-op. A step is added to the ones the session worked on, never refused. A plan must exist, and is stored as
+    its real path.
 
     `continued_from` is a session id or a unique prefix of one with a record. The predecessor's plan and
     workstream id fill in whichever of the two isn't passed. Returns a note for the caller to show when the
@@ -114,8 +136,8 @@ def focus(session_id: str, *, plan_file: str | None = None, workstream_id: str |
             raise ValueError(f"The session's {field} is already '{current}', not '{value}'. Changing it needs "
                              "--replace (-Replace), which is for when the user says so.")
         changes[field] = value
-    if changes:
-        update(session_id, changes, record_dir)
+    if changes or step:
+        update(session_id, changes, record_dir, add_steps=[step] if step else [])
     return note
 
 
@@ -226,8 +248,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="sessionRecord", description=__doc__.splitlines()[0])
     verbs = parser.add_subparsers(dest="verb", required=True)
     set_verb = verbs.add_parser("set", help="Set fields of a session's record; an empty value clears one.")
-    focus_verb = verbs.add_parser("focus", help="Record the session's plan and/or workstream id; refuses to change a "
-                                                "held value without --replace.")
+    focus_verb = verbs.add_parser("focus", help="Record the session's plan, workstream id or a step it works on; "
+                                                "refuses to change a held value without --replace.")
     get_verb = verbs.add_parser("get", help="Print a session's record as JSON ({} when none).")
     verbs.add_parser("dir", help="Print the default record dir.")
     for verb in (set_verb, focus_verb, get_verb):
@@ -238,7 +260,10 @@ def main(argv: list[str] | None = None) -> int:
     for verb in (set_verb, focus_verb):
         verb.add_argument("--workstream-id", dest="workstreamId")
         verb.add_argument("--plan-file", dest="planFile")
+        verb.add_argument("--step", help="A plan step the session works on, added to the ones on record.")
     set_verb.add_argument("--harness")
+    set_verb.add_argument("--handed-off", dest="handed_off", action="store_true",
+                          help="Mark the session as having handed its work on to a later one (now).")
     focus_verb.add_argument("--continued-from", dest="continuedFrom")
     focus_verb.add_argument("--replace", action="store_true")
     args = parser.parse_args(argv)
@@ -253,12 +278,15 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(read(args.session_id, args.record_dir)))
         elif args.verb == "focus":
             note = focus(args.session_id, plan_file=args.planFile, workstream_id=args.workstreamId,
-                         continued_from=args.continuedFrom, replace=args.replace, record_dir=args.record_dir)
+                         continued_from=args.continuedFrom, step=args.step, replace=args.replace,
+                         record_dir=args.record_dir)
             if note:
                 print(note)
         else:
             changes = {f: getattr(args, f, None) for f in FIELDS if getattr(args, f, None) is not None}
-            update(args.session_id, changes, args.record_dir)
+            if args.handed_off:
+                changes["handedOff"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            update(args.session_id, changes, args.record_dir, add_steps=[args.step] if args.step else [])
     except ValueError as e:
         print(e, file=sys.stderr)
         return 1

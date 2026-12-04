@@ -1,5 +1,10 @@
 BeforeAll {
     $script:profileScript = Join-Path $PSScriptRoot 'installedProfile.ps1'
+    $script:realHome      = $HOME
+}
+
+AfterAll {
+    $HOME | Should -Be $script:realHome -Because 'a test that swaps HOME must restore it: it is AllScope, so the swap is process-wide'
 }
 
 Describe 'Installed profile on a machine without the development environment' {
@@ -10,6 +15,8 @@ Describe 'Installed profile on a machine without the development environment' {
 
     AfterEach {
         $env:__prat_installedProfileRun = $script:previousProfileRun
+        # HOME is AllScope, so the tests' Set-Variable inside `& { }` replaced it for every later test in this process.
+        Set-Variable HOME -Value $script:realHome -Force
     }
 
     It 'prints one notice without errors and returns control to the caller' {

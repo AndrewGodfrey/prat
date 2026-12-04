@@ -2,6 +2,7 @@ import json
 import os
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -296,6 +297,53 @@ class TestFocus:
         assert sessionRecord.read(_SID, tmp_path) == {"planFile": b.resolve().as_posix()}
 
 
+class TestSteps:
+    def test_add_steps_appends_the_step_labels(self, tmp_path):
+        sessionRecord.update(_SID, {"harness": "pi"}, tmp_path, add_steps=["Step 5.2: Which steps"])
+        sessionRecord.update(_SID, {}, tmp_path, add_steps=["Step 6"])
+
+        assert sessionRecord.read(_SID, tmp_path) == {"harness": "pi", "steps": ["Step 5.2", "Step 6"]}
+
+    def test_a_step_already_listed_is_not_added_again_in_any_spelling(self, tmp_path):
+        sessionRecord.update(_SID, {}, tmp_path, add_steps=["Step 3: old title"])
+        sessionRecord.update(_SID, {}, tmp_path, add_steps=["step  3", "Step 3: renamed"])
+
+        assert sessionRecord.read(_SID, tmp_path) == {"steps": ["Step 3"]}
+
+    def test_a_ref_that_isnt_a_step_heading_is_kept_whole_and_trimmed(self, tmp_path):
+        sessionRecord.update(_SID, {}, tmp_path, add_steps=["  Later  "])
+
+        assert sessionRecord.read(_SID, tmp_path) == {"steps": ["Later"]}
+
+    def test_an_empty_step_is_ignored(self, tmp_path):
+        sessionRecord.update(_SID, {"harness": "pi"}, tmp_path, add_steps=["", "  "])
+
+        assert sessionRecord.read(_SID, tmp_path) == {"harness": "pi"}
+
+    def test_focus_adds_a_step_without_refusing_another(self, tmp_path):
+        sessionRecord.update(_SID, {"workstreamId": "w"}, tmp_path, add_steps=["Step 1"])
+
+        sessionRecord.focus(_SID, step="Step 2: next", record_dir=tmp_path)
+
+        assert sessionRecord.read(_SID, tmp_path) == {"workstreamId": "w", "steps": ["Step 1", "Step 2"]}
+
+    def test_focus_writes_no_step_when_it_refuses(self, tmp_path):
+        sessionRecord.update(_SID, {"workstreamId": "first"}, tmp_path)
+
+        with pytest.raises(ValueError):
+            sessionRecord.focus(_SID, workstream_id="second", step="Step 2", record_dir=tmp_path)
+
+        assert sessionRecord.read(_SID, tmp_path) == {"workstreamId": "first"}
+
+    def test_a_legacy_txt_record_gains_steps_and_moves_to_json(self, tmp_path):
+        (tmp_path / f"{_SID}.txt").write_text("ws", encoding="utf-8")
+
+        sessionRecord.update(_SID, {}, tmp_path, add_steps=["Step 1"])
+
+        assert _json(tmp_path) == {"workstreamId": "ws", "steps": ["Step 1"]}
+        assert not (tmp_path / f"{_SID}.txt").exists()
+
+
 _PRED = "8588fa14-b2b7-462c-a6dc-fa6374f2a48a"
 
 
@@ -577,3 +625,17 @@ class TestCli:
         assert sessionRecord.main(["focus", _SID, f"--continued-from={_PRED}", "--dir", str(tmp_path)]) == 0
 
         assert "only the link" in capsys.readouterr().out
+    def test_set_adds_a_step_and_marks_handed_off(self, tmp_path):
+        assert sessionRecord.main(["set", _SID, "--harness=pi", "--step=Step 4: x", "--dir", str(tmp_path)]) == 0
+        assert sessionRecord.main(["set", _SID, "--handed-off", "--dir", str(tmp_path)]) == 0
+
+        record = sessionRecord.read(_SID, tmp_path)
+        assert record["harness"] == "pi" and record["steps"] == ["Step 4"]
+        handed_off = datetime.fromisoformat(record["handedOff"])
+        assert handed_off.tzinfo is not None
+        assert abs((datetime.now(timezone.utc) - handed_off).total_seconds()) < 60
+
+    def test_focus_adds_a_step(self, tmp_path):
+        assert sessionRecord.main(["focus", _SID, "--step=Step 7", "--dir", str(tmp_path)]) == 0
+
+        assert sessionRecord.read(_SID, tmp_path) == {"steps": ["Step 7"]}

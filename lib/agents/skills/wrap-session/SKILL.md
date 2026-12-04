@@ -19,6 +19,9 @@ agreement.
 This is the whole handover. The lifecycle state stays where it is: it records how far the unit got,
 and pausing a session doesn't change that.
 
+Then mark this session as handed off, so a launcher stops offering it as the one to resume:
+`Set-SessionRecord -HandedOff` (on PATH; prints nothing on success). If it fails, report that and carry on.
+
 ## 2. Reflect
 
 Invoke `/reflect`.
