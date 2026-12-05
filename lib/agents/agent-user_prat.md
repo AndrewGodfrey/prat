@@ -37,6 +37,10 @@ For usage details, load the `pratified-dev-loop` skill.
 
 Write the test first, and run it to verify it fails in the expected way. Only implement after that.
 
+Before that, when the design rests on something another program does that you haven't observed (what an app
+does with a file you write, how an API behaves), observe it against the real program first. If only the user can
+run that check, ask for it before building: one question costs less than code built on a guess.
+
 The criterion for whether something needs tests: is durable encoded information being added, and
 would a test assert something beyond restating it? The artifact's category is irrelevant —
 production code, test-framework code, a tool only tests use, a config, logic in a markdown skill
