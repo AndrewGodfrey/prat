@@ -1,5 +1,6 @@
 """One record per agent session: its workstream id, the plan it works on and the steps of it the session worked on,
-the harness running it, the session it continues, and when it handed its work on to a later session.
+the harness running it and where it was launched from, the session it continues, and when it handed its work on to
+a later session.
 
 Each record is `<sessionId>.json` in `default_dir()`. Python callers import this module; pwsh callers
 run it as a CLI (`set`, `focus`, `get`, `dir`), except the reads agent-statusline.ps1 needs, which read the file
@@ -18,7 +19,11 @@ from collections.abc import Callable, Iterable
 from datetime import datetime, timezone
 from pathlib import Path
 
-FIELDS = ("workstreamId", "planFile", "harness", "continuedFrom", "handedOff")
+FIELDS = ("workstreamId", "planFile", "harness", "launchCwd", "continuedFrom", "handedOff")
+
+# Fields holding a path a reader compares or launches in: stored as the real path, so a value written from the
+# sandbox account's shell (where the repos are junctions) names the primary account's path.
+_REAL_PATH_FIELDS = ("launchCwd",)
 
 # Get-PlanStepId's pattern (prat/lib/agents/PlanState.ps1), which pl compares these labels with.
 _STEP_LABEL = re.compile(r"^(Step\s+[^\s:]+)")
@@ -64,7 +69,7 @@ def update(session_id: str, changes: dict[str, str], record_dir: Path | str | No
     record = read(session_id, record_dir)
     for field, value in changes.items():
         if value:
-            record[field] = value
+            record[field] = _real_path(value) if field in _REAL_PATH_FIELDS else value
         else:
             record.pop(field, None)
     steps = record.get("steps", [])
@@ -113,7 +118,7 @@ def focus(session_id: str, *, plan_file: str | None = None, workstream_id: str |
     if plan_file:
         if not os.path.isfile(plan_file):
             raise ValueError(f"No such plan file: '{plan_file}'")
-        plan_file = os.path.realpath(plan_file).replace("\\", "/")
+        plan_file = _real_path(plan_file)
     note = ""
     if continued_from:
         continued_from, predecessor = _resolve_predecessor(session_id, continued_from, record_dir)
@@ -162,6 +167,10 @@ def _resolve_predecessor(session_id: str, ref: str, record_dir: Path | str | Non
     if _UUID.match(ref):
         return ref, {}
     raise ValueError(f"No session record matches '{ref}'. If that session has no record, pass its full id.")
+
+
+def _real_path(path: str) -> str:
+    return os.path.realpath(path).replace("\\", "/")
 
 
 def _same_path(a: str, b: str) -> bool:
@@ -262,6 +271,8 @@ def main(argv: list[str] | None = None) -> int:
         verb.add_argument("--plan-file", dest="planFile")
         verb.add_argument("--step", help="A plan step the session works on, added to the ones on record.")
     set_verb.add_argument("--harness")
+    set_verb.add_argument("--launch-cwd", dest="launchCwd",
+                          help="Where the session was launched from, which a resume launches in again.")
     set_verb.add_argument("--handed-off", dest="handed_off", action="store_true",
                           help="Mark the session as having handed its work on to a later one (now).")
     focus_verb.add_argument("--continued-from", dest="continuedFrom")

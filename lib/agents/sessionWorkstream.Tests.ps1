@@ -213,6 +213,13 @@ Describe "sessionWorkstream" {
             $record.steps     | Should -Be @('Step 3')
             $record.handedOff | Should -Not -BeNullOrEmpty
         }
+        It "-LaunchCwd records where the session was launched, as its real path with slashes" {
+            $dir = "TestDrive:\rec-cwd"
+            $cwd = (New-Item -ItemType Directory "TestDrive:\launched-here").FullName
+            Set-SessionRecord -LaunchCwd "$cwd\." -SessionId $script:sid -WorkstreamDir $dir
+
+            (Get-SessionRecord -SessionId $script:sid -WorkstreamDir $dir).launchCwd | Should -Be ($cwd -replace '\\', '/')
+        }
     }
 
     Context "Get-SessionRecord" {
@@ -358,6 +365,42 @@ Describe "sessionWorkstream" {
             $record.workstreamId | Should -Be 'ws'
             Get-Content "$legacy\$($script:sid).json" -Raw | Should -Be $legacyText
         }
+        It "Get-SessionRecords reads every .json record in both dirs, the record dir's winning" {
+            New-Item -ItemType Directory $current | Out-Null
+            Set-Content "$current\a.json" '{"planFile": "C:/plans/new.md", "harness": "pi"}'
+            Set-Content "$legacy\a.json" '{"planFile": "C:/plans/old.md"}'
+            Set-Content "$legacy\b.json" '{"harness": "claude"}'
+
+            $records = Get-SessionRecords -WorkstreamDir $current
+
+            @($records.Keys | Sort-Object) | Should -Be @('a', 'b')
+            $records['a'].planFile         | Should -Be 'C:/plans/new.md'
+            $records['b'].harness          | Should -Be 'claude'
+        }
+
+        It "Get-SessionRecords skips a legacy .txt, an unreadable record and an invalid id" {
+            New-Item -ItemType Directory $current | Out-Null
+            Set-Content "$current\txt.txt" 'ws-only'
+            Set-Content "$current\bad.json" '{not json'
+            Set-Content "$current\arr.json" '[1]'
+            Set-Content "$current\a b.json" '{"harness": "pi"}'
+            Set-Content "$current\ok.json" '{"harness": "pi"}'
+
+            @((Get-SessionRecords -WorkstreamDir $current).Keys) | Should -Be @('ok')
+        }
+
+        It "Get-SessionRecords is empty when no dir exists" {
+            Mock Get-SessionRecordLegacyDirs { "TestDrive:\no-legacy" }
+
+            (Get-SessionRecords -WorkstreamDir "TestDrive:\no-current").Count | Should -Be 0
+        }
+        It "Get-SessionRecords defaults to the record dir" {
+            New-Item -ItemType Directory $current | Out-Null
+            Set-Content "$current\a.json" '{"harness": "pi"}'
+            Mock Get-SessionWorkstreamDir { $current }
+
+            (Get-SessionRecords)['a'].harness | Should -Be 'pi'
+        }
     }
 
     Context "pathbin wrapper" {
@@ -401,11 +444,12 @@ Describe "sessionWorkstream" {
         It "passes -Step and -HandedOff on" {
             $dir = (New-Item -ItemType Directory "TestDrive:\wrapper-step").FullName
             & "$PSScriptRoot/../../pathbin/Set-SessionFocus.ps1" -Step 'Step 1' -SessionId $script:sid -WorkstreamDir $dir
-            & "$PSScriptRoot/../../pathbin/Set-SessionRecord.ps1" -Step 'Step 2' -HandedOff -SessionId $script:sid -WorkstreamDir $dir
+            & "$PSScriptRoot/../../pathbin/Set-SessionRecord.ps1" -Step 'Step 2' -HandedOff -LaunchCwd $dir -SessionId $script:sid -WorkstreamDir $dir
 
             $record = Get-SessionRecord -SessionId $script:sid -WorkstreamDir $dir
             $record.steps     | Should -Be @('Step 1', 'Step 2')
             $record.handedOff | Should -Not -BeNullOrEmpty
+            $record.launchCwd | Should -Be ($dir -replace '\\', '/')
         }
     }
 }

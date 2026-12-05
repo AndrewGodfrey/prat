@@ -379,6 +379,8 @@ if ([System.IO.Path]::IsPathRooted($Path)) { ... }
 A plain `{ }` scriptblock captures a live reference to its defining scope's SessionStateInternal.
 Variables from the defining scope are accessible when the hook runs. The risk is **shadowing**: a
 variable anywhere in the call chain between invoker and hook that shares a name takes precedence.
+Pester `Mock` bodies behave the same: a mock reading a test's `$records` gets `$null` once the production
+function calling the mocked command has a local `$records`.
 
 **`.GetNewClosure()`** — snapshots variable values at definition time, making them immune to
 shadowing. Safe when the scriptblock stays in-process and is never serialized:

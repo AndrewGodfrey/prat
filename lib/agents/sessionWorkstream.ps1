@@ -53,12 +53,13 @@ function Set-SessionFocus {
 
 # Sets the fields given, leaving the record's others alone; -Step adds to the steps on record, and -HandedOff
 # marks the session as having handed its work on to a later one (the wrap-session skill). Invoke-AgentSession.ps1
-# seeds a session's record with it at launch.
+# seeds a session's record with it at launch, -LaunchCwd included (stored as its real path).
 function Set-SessionRecord {
     [CmdletBinding()]
     param(
         [string] $PlanFile,
         [string] $Harness,
+        [string] $LaunchCwd,
         [string] $Step,
         [switch] $HandedOff,
         [string] $SessionId = (Get-CurrentAgentSessionId),
@@ -69,6 +70,7 @@ function Set-SessionRecord {
     $fieldArgs = @()
     if ($PlanFile)  { $fieldArgs += "--plan-file=$PlanFile" }
     if ($Harness)   { $fieldArgs += "--harness=$Harness" }
+    if ($LaunchCwd) { $fieldArgs += "--launch-cwd=$($PSCmdlet.GetUnresolvedProviderPathFromPSPath($LaunchCwd))" }
     if ($Step)      { $fieldArgs += "--step=$Step" }
     if ($HandedOff) { $fieldArgs += '--handed-off' }
     invokeSessionRecordCli 'set' $SessionId $PSCmdlet.GetUnresolvedProviderPathFromPSPath($WorkstreamDir) $fieldArgs
@@ -134,6 +136,28 @@ function Get-SessionRecord {
     if ($file.EndsWith('.json')) { return readSessionRecordJson $file }
     $text = Get-Content -LiteralPath $file -Raw -ErrorAction SilentlyContinue
     @{ workstreamId = "$(($text -split '\r?\n')[0])" }
+}
+
+# Every session's record, as a hashtable of session id → record: each .json in the record dir and the legacy dirs,
+# the record dir's winning (findSessionRecordFile's order). A legacy .txt is skipped, since it holds only a workstream
+# id, as is an unreadable record. pl reads them all to find the sessions whose record names a plan: 400 records
+# read in ~50 ms, against ~66 ms through one sessionRecord.py call (measured 2026-12-04).
+function Get-SessionRecords {
+    [CmdletBinding()]
+    param([string] $WorkstreamDir = (Get-SessionWorkstreamDir))
+    $records = @{}
+    foreach ($d in @($PSCmdlet.GetUnresolvedProviderPathFromPSPath($WorkstreamDir)) + @(Get-SessionRecordLegacyDirs)) {
+        if (-not [IO.Directory]::Exists($d)) { continue }
+        foreach ($file in [IO.Directory]::EnumerateFiles($d, '*.json')) {
+            $sid = [IO.Path]::GetFileNameWithoutExtension($file)
+            # Inline rather than through Test-AgentSessionId and readSessionRecordJson (whose Get-Content takes a PS
+            # path): those cost ~120 ms more at 400 records.
+            if ($records.ContainsKey($sid) -or $sid -notmatch '^[A-Za-z0-9_-]+$') { continue }
+            try { $record = [IO.File]::ReadAllText($file) | ConvertFrom-Json -AsHashtable -ErrorAction Stop } catch { continue }
+            if ($record -is [hashtable]) { $records[$sid] = $record }
+        }
+    }
+    $records
 }
 
 # The file holding the session's record, looked for in sessionRecord.py's order: the record dir, then the legacy

@@ -145,6 +145,16 @@ Describe "Invoke-AgentSession" {
             $captured.allArgs | Should -Not -Contain $plan
         }
 
+        It "seeds the cwd it was launched in, not the role dir the harness runs in" {
+            $launchDir = (New-Item "TestDrive:/launched-from" -ItemType Directory -Force).FullName
+            Push-Location $launchDir
+            try {
+                & $script -Harness 'claude' -LaunchHook $hook -Context $ctx '--resume' $sid
+            } finally { Pop-Location }
+
+            Should -Invoke Set-SessionRecord -Times 1 -Exactly -ParameterFilter { $LaunchCwd -eq $launchDir }
+        }
+
         It "seeds only the harness when no plan is given, so a bare resume keeps the record's plan" {
             & $script -Harness 'claude' -LaunchHook $hook -Context $ctx '--resume' $sid
 
@@ -163,10 +173,32 @@ Describe "Invoke-AgentSession" {
             Should -Invoke Set-SessionRecord -Times 1 -Exactly -ParameterFilter { -not $PlanFile }
         }
 
-        It "seeds nothing with no session id in the arguments" {
-            & $script -Harness 'claude' -LaunchHook $hook -Context $ctx -PlanFile $plan 'someArg'
+        It "seeds nothing with no session id in the arguments, for a harness that can't take one" {
+            & $script -Harness 'pi' -LaunchHook $hook -Context $ctx -PlanFile $plan 'someArg'
 
             Should -Invoke Set-SessionRecord -Times 0 -Exactly
+            $captured.allArgs | Should -Not -Contain '--session-id'
+        }
+
+        It "gives a bare launch a session id, and seeds under it, for a harness that takes one" {
+            & $script -Harness 'claude' -LaunchHook $hook -Context $ctx -PlanFile $plan 'someArg'
+
+            $i = [array]::IndexOf([object[]] $captured.allArgs, '--session-id')
+            $i | Should -BeGreaterOrEqual 0
+            $newSid = $captured.allArgs[$i + 1]
+            [guid]::TryParse($newSid, [ref] [guid]::Empty) | Should -BeTrue
+            $captured.allArgs | Should -Contain 'someArg'
+            Should -Invoke Set-SessionRecord -Times 1 -Exactly -ParameterFilter { $SessionId -eq $newSid -and $Harness -eq 'claude' }
+        }
+
+        It "adds no session id to a launch that names one: <form>" -ForEach @(
+            @{ form = '--session-id <id>'; launchArgs = @('--session-id', '0123abcd-4567-89ef-0123-456789abcdef') }
+            @{ form = '--resume <id>';     launchArgs = @('--resume', '0123abcd-4567-89ef-0123-456789abcdef') }
+            @{ form = '--resume=<id>';     launchArgs = @('--resume=0123abcd-4567-89ef-0123-456789abcdef') }
+        ) {
+            & $script -Harness 'claude' -LaunchHook $hook -Context $ctx @launchArgs
+
+            @($captured.allArgs | Where-Object { $_ -eq '--session-id' }).Count | Should -Be ([int] ($launchArgs[0] -eq '--session-id'))
         }
 
         It "seeds nothing for a session id that isn't one" {
@@ -196,6 +228,16 @@ Describe "Invoke-AgentSession" {
 
             Should -Invoke Set-SessionRecord -Times 0 -Exactly
             $captured.instructions | Should -BeLike "*Set-SessionRecord -PlanFile 'C:/plans/it''s.md' -Harness copilot*"
+        }
+
+        It "has a fresh copilot session record the cwd it was launched in, as a literal" {
+            $launchDir = (New-Item "TestDrive:/copilot's-launch" -ItemType Directory -Force).FullName
+            Push-Location $launchDir
+            try {
+                & $script -Harness 'copilot' -LaunchHook $hook -Context $ctx -PlanFile $plan
+            } finally { Pop-Location }
+
+            $captured.instructions | Should -BeLike "*-Harness copilot -LaunchCwd '$($launchDir -replace "'", "''")'*"
         }
 
         It "keeps copilot's context message alongside that instruction" {
@@ -293,7 +335,7 @@ Describe "Invoke-AgentSession" {
 
             & $script -Harness 'copilot' -LaunchHook $hook -Context $ctx -PlanFile $pointed
 
-            $captured.instructions | Should -BeLike "*-Harness copilot -Step 'Step 3: it''s'*"
+            $captured.instructions | Should -BeLike "*-Harness copilot -LaunchCwd '*' -Step 'Step 3: it''s'*"
         }
     }
 

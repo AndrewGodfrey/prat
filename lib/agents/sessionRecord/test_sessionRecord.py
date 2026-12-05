@@ -639,3 +639,35 @@ class TestCli:
         assert sessionRecord.main(["focus", _SID, "--step=Step 7", "--dir", str(tmp_path)]) == 0
 
         assert sessionRecord.read(_SID, tmp_path) == {"steps": ["Step 7"]}
+
+
+    def test_set_records_the_launch_cwd(self, tmp_path):
+        assert sessionRecord.main(["set", _SID, f"--launch-cwd={tmp_path}", "--dir", str(tmp_path / "rec")]) == 0
+
+        assert sessionRecord.read(_SID, tmp_path / "rec") == {"launchCwd": tmp_path.resolve().as_posix()}
+
+
+class TestLaunchCwd:
+    def test_is_stored_as_its_absolute_real_path_with_slashes(self, tmp_path, monkeypatch):
+        (tmp_path / "repo").mkdir()
+        monkeypatch.chdir(tmp_path)
+
+        sessionRecord.update(_SID, {"launchCwd": "repo\\sub\\.."}, tmp_path / "rec")
+
+        assert sessionRecord.read(_SID, tmp_path / "rec")["launchCwd"] == (tmp_path / "repo").resolve().as_posix()
+
+    @pytest.mark.skipif(sys.platform != "win32", reason="the sandbox account's junctions are a Windows hazard")
+    def test_a_path_through_a_junction_is_stored_as_the_junctions_target(self, tmp_path):
+        import _winapi
+        (tmp_path / "real").mkdir()
+        _winapi.CreateJunction(str(tmp_path / "real"), str(tmp_path / "link"))
+
+        sessionRecord.update(_SID, {"launchCwd": str(tmp_path / "link")}, tmp_path / "rec")
+
+        assert sessionRecord.read(_SID, tmp_path / "rec")["launchCwd"] == (tmp_path / "real").resolve().as_posix()
+
+    def test_an_empty_value_still_clears_it(self, tmp_path):
+        sessionRecord.update(_SID, {"launchCwd": str(tmp_path), "harness": "pi"}, tmp_path / "rec")
+        sessionRecord.update(_SID, {"launchCwd": ""}, tmp_path / "rec")
+
+        assert sessionRecord.read(_SID, tmp_path / "rec") == {"harness": "pi"}

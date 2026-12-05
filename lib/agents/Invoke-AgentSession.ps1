@@ -83,6 +83,14 @@ function getCommitGrantProse([string] $branch, [string[]] $repoPaths) {
 $harnessDescriptor = getHarnessDescriptor $Harness
 $PassThroughArgs   = resolveResumeArgs $PassThroughArgs $harnessDescriptor
 
+# A launch that names no session (a bare `cl`; pl names one, except for copilot) gets an id here, for a harness
+# that takes `--session-id`, so its record is seeded below like a pl launch's, and pl's live scan finds it on the
+# command line.
+if ($harnessDescriptor -and $harnessDescriptor.acceptsSessionId -and
+        -not ($PassThroughArgs | Where-Object { $_ -in @('--session-id', '--resume') -or $_ -like '--resume=*' })) {
+    $PassThroughArgs = @('--session-id', [guid]::NewGuid().ToString()) + @($PassThroughArgs)
+}
+
 $resumeSid = $null
 for ($i = 0; $i -lt $PassThroughArgs.Count - 1; $i++) {
     if ($PassThroughArgs[$i] -eq '--resume') { $resumeSid = $PassThroughArgs[$i + 1]; break }
@@ -149,12 +157,16 @@ if ($PlanFile) {
     try { $launchStep = (Get-PlanState -PlanFile $PlanFile).First } catch { Write-Warning "Couldn't read the plan's next step: $_" }
 }
 
+# Where cl was launched from, before the push into the role dir below: it picks the role and target repo
+# (Get-AgentRoleContext.ps1), so a resume (pl's, from the record) launches from here again.
+$launchCwd = $PWD.Path
+
 # Seed the session's record before the hook, so the statusline's first render finds it. planFile only when one was
 # given: a bare resume mustn't clear the plan the record holds. A seeding failure shouldn't block the session.
 $launchSessionId = getLaunchSessionId $PassThroughArgs
 if ($launchSessionId) {
     try {
-        Set-SessionRecord -SessionId $launchSessionId -Harness $Harness -PlanFile $PlanFile -Step $launchStep
+        Set-SessionRecord -SessionId $launchSessionId -Harness $Harness -PlanFile $PlanFile -LaunchCwd $launchCwd -Step $launchStep
         if ($ContinuedFrom) {
             # The launch's plan goes in explicitly, so a predecessor on record with another plan can't make
             # focus refuse the whole write. Its note (the predecessor had nothing to copy) is for an agent.
@@ -168,16 +180,16 @@ if ($launchSessionId) {
 } elseif ($Harness -eq 'copilot' -and $PlanFile) {
     # A fresh copilot launch: its session id exists only once it runs, so the session seeds its own record.
     $quotedPlan     = $PlanFile -replace "'", "''"
+    $quotedCwd      = $launchCwd -replace "'", "''"
     $stepArg        = if ($launchStep) { " -Step '$($launchStep -replace "'", "''")'" } else { '' }
     $contextMessage = (@($contextMessage, (@(
         '# Session plan'
         ''
-        "Before anything else, run ``Set-SessionRecord -PlanFile '$quotedPlan' -Harness copilot$stepArg`` (on PATH) once, to " +
+        "Before anything else, run ``Set-SessionRecord -PlanFile '$quotedPlan' -Harness copilot -LaunchCwd '$quotedCwd'$stepArg`` (on PATH) once, to " +
         'record this session''s plan. It prints nothing on success. If it fails, report that and carry on.'
     ) -join "`n")) | Where-Object { $_ }) -join "`n`n"
 }
 
-$launchCwd = $PWD.Path
 Push-Location $Context.roleDir
 $envToken = @{}
 try {
