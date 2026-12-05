@@ -5,6 +5,23 @@ description: Use when doing any work in the prat codebase or in repos layered on
   scripts that use prat's package or installer system.
 ---
 
+## Choosing pwsh or Python for new code
+
+Choose by where the code runs and who calls it, not by what the repo mostly holds.
+
+- **pwsh**, for code that runs inside the user's shell or prat's pwsh machinery: profile functions and aliases,
+  deploy stages and installers, registry entries holding scriptblocks. An in-process call passes objects and starts
+  no process.
+- **Python**, as a library with a CLI for pwsh callers (like `lib/agents/sessionRecord`), when any of these holds:
+  - A Python caller is plausible: an agent harness or tool server written in Python, which would otherwise keep a
+    hand-made copy of the logic.
+  - It reads or writes a format that Python's standard library handles and pwsh's doesn't: TOML (`tomllib`;
+    `json.dumps` of a string is a valid TOML string) or INI (`configparser`).
+  - It runs as its own process, where startup matters: `python -c pass` takes 36–52 ms, `pwsh -NoProfile`
+    144–172 ms, and a profiled pwsh 398–456 ms (measured 2026-11-30).
+
+Decide this before writing the tests, since they're written in that language too.
+
 ## Installers framework conventions
 
 When writing `install` scriptblocks in `$pratPackages`, add `$stage.SetSubstage("description")`
