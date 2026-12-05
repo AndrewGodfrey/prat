@@ -1,7 +1,7 @@
 ---
 name: working-with-git
 description: Use before using git to make state changes, e.g. before using git to commit, checkout,
-  rebase, merge, push, pull, stash.
+  rebase, merge, push, pull, stash. Also when drafting or suggesting a commit message.
 ---
 
 # Figure out what the user expects
@@ -39,29 +39,9 @@ commit.
 
 ## When you 'git commit'
 
-Prefer single-line commit messages. Depart only when it's important. Follow the pattern
-"verb + what you changed", with an optional prefix for context about where the change was made.
-Leave out the why: that belongs in the code (naming, structure, comments) or design docs.
-
-Examples:
-```
-extract script `GetCoverageScope`
-simplify `t.sh`
-remove `Test-Prat.sh`
-tweak `instFoo.ps1`
-`prat-run-unit-tests` skill: update to use `t.sh`
-`t`/`b` etc: let `-RepoRoot` override the `Get-Location`
-`t`: don't require `-Focus` if you use `-RepoRoot`
-update docs and comments to reflect recent changes in test params
-`instPackages`: sort `$pratPackages`
-`md` files: break lines before 120 chars
-bootstrap: add a 3rd phase, so we can avoid Windows PowerShell earlier
-```
-
-If it seems hard to fit the change into a single line, consider whether the change should be broken
-into smaller, more focused commits. If retrospectively splitting already-written passing code, it's
-okay to do that without running tests on each individual commit — provided tests pass after the final
-split.
+For the message, see "Commit messages" below. If retrospectively splitting already-written passing code into
+several commits, it's okay to do that without running tests on each individual commit — provided tests pass after
+the final split.
 
 ## When content moves from one file to another
 
@@ -74,11 +54,38 @@ commit this as a rename — even if you wouldn't naturally call it one.
 2. Content changes (edits to B, new A content, related changes) go in a second commit,
    following the normal rules above for who commits.
 
-## Commit message format
+## Commit messages
 
-A commit in the same area as the previous one, should omit the prefix. Example sequence (from oldest to newest):
+Whether you commit or only suggest a message (as `/wrap` does when closing a unit):
+
+- **One line.** Add a body only for a short list of unrelated small fixes, or a one-line caveat. Leave out the why:
+  it belongs in the code (naming, structure, comments) or design docs.
+- **`area: verb details`**, imperative, lowercase unless the first word is an identifier, no trailing period. The
+  area is the most specific name covering the change, as the user types or reads it: a command or alias (`t`, `d`),
+  a skill (`pwsh-coding`), a function or script (`Get-CoverageDetails`), an instruction file by its short name
+  (`agent-user`), or a subsystem (`profile`, `coverage`). Join two with `/` (`wrap/land-step`). Leave the area out
+  when the change spans the repo, or the verb phrase already names the thing:
+  `extract function 'Get-AgentSkillSources'`.
+- **Short**: aim for under 80 characters. Past that, join the parts with `, ` or `; `. If it's still hard to fit,
+  consider splitting the change into smaller, more focused commits.
+- **Name things exactly**, in `'quotes'` or backticks.
+- **Describe the outcome, not the mechanism**: `profile: if prat isn't installed on a machine, say so instead of
+  throwing`, not `profile: add a Test-Path check`.
+- **A plan step's commit** describes the step's outcome, and may use the step's title as a sentence, capitalized.
+  Repos the step touched often share one message; a repo whose part is narrower gets its own. A repo's working notes
+  (the plan and its done file, other planning or friction notes) ride along in its commit unmentioned, whichever
+  step the commit is for.
+- **Separate refactoring from behavior changes.** If one repo's changes hold both, propose a message for each, and
+  say which files or hunks go in which.
+- **Read everything uncommitted**: `git status --short` and `git diff HEAD`, plus untracked files, which `git diff`
+  leaves out. The index may hold the user's review progress rather than the commit's boundary. If changes unrelated
+  to the step are present, say so, and leave them out of the step's message.
+
+Examples:
 ```
-`instPackages`: Move `forkGitClient` to `$pratPackages` table
-Update notes
-`Get-CodebaseTable`: Update comments
+extract script `GetCoverageScope`
+`t`: don't require `-Focus` if you use `-RepoRoot`
+bootstrap: add a 3rd phase, so we can avoid Windows PowerShell earlier
+pwsh-coding: in mocks, use $PesterBoundParameters
+Get-CoverageDetails: add Cobertura partial-line logic
 ```

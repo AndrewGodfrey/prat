@@ -95,6 +95,10 @@ state — don't re-run them here.
   says it's a point-in-time snapshot regenerated periodically (not continuously maintained) doesn't
   need hand-patching — it self-corrects at the next regeneration.
 
+- **Suggest commit messages** (not in a `branch-review` run, where the agent commits as it goes). For each repo the
+  unit touched that still has uncommitted changes, after the moves above, suggest a message for those changes in
+  the report, following `working-with-git`'s "Commit messages".
+
 - **If the plan is now complete:**
   - Consider the remaining content in the plan file (title, background, design section, etc.)
     It might have permanent design info that belongs in a document - move that if so.
@@ -122,8 +126,8 @@ state — don't re-run them here.
     whole branch is what the user reviews. Don't treat the missing heading as an error, and don't
     re-point or delete the frontmatter.
 
-- **Report the result.** Name the new pointer and its resulting state. If the pointer came off
-  the `refined` list (state now `ready-to-implement`), say so explicitly — the user should know
+- **Report the result.** Name the new pointer and its resulting state, and suggest each repo's commit message. If
+  the pointer came off the `refined` list (state now `ready-to-implement`), say so explicitly — the user should know
   the next step was pre-planned.
 
 ## `ready-to-implement` → misfire guard
