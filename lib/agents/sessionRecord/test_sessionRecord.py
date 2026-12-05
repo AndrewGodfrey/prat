@@ -344,6 +344,63 @@ class TestSteps:
         assert not (tmp_path / f"{_SID}.txt").exists()
 
 
+class TestRelatedPlans:
+    def _plan(self, tmp_path, name):
+        p = tmp_path / "plans" / name
+        p.parent.mkdir(exist_ok=True)
+        p.write_text("# plan", encoding="utf-8")
+        return p
+
+    def test_adds_related_plans_as_real_paths_beside_the_held_plan(self, tmp_path):
+        a, b, c = (self._plan(tmp_path, n) for n in ("a.md", "b.md", "c.md"))
+        sessionRecord.focus(_SID, plan_file=str(a), record_dir=tmp_path)
+
+        sessionRecord.focus(_SID, related_plan=str(b), record_dir=tmp_path)
+        sessionRecord.focus(_SID, related_plan=str(c), record_dir=tmp_path)
+
+        assert sessionRecord.read(_SID, tmp_path) == {"planFile": a.resolve().as_posix(),
+                                                      "relatedPlans": [b.resolve().as_posix(), c.resolve().as_posix()]}
+
+    def test_a_plan_already_listed_or_held_is_not_added_again_in_any_spelling(self, tmp_path):
+        a, b = self._plan(tmp_path, "a.md"), self._plan(tmp_path, "b.md")
+        sessionRecord.focus(_SID, plan_file=str(a), related_plan=str(b), record_dir=tmp_path)
+
+        sessionRecord.focus(_SID, related_plan=str(b).upper(), record_dir=tmp_path)
+        sessionRecord.focus(_SID, related_plan=str(a).upper(), record_dir=tmp_path)
+
+        assert sessionRecord.read(_SID, tmp_path) == {"planFile": a.resolve().as_posix(),
+                                                      "relatedPlans": [b.resolve().as_posix()]}
+
+    def test_is_not_refused_when_a_plan_is_held(self, tmp_path):
+        a, b = self._plan(tmp_path, "a.md"), self._plan(tmp_path, "b.md")
+        sessionRecord.update(_SID, {"planFile": str(a), "workstreamId": "w"}, tmp_path)
+
+        sessionRecord.focus(_SID, related_plan=str(b), record_dir=tmp_path)
+
+        assert sessionRecord.read(_SID, tmp_path)["relatedPlans"] == [b.resolve().as_posix()]
+
+    def test_rejects_a_related_plan_that_does_not_exist(self, tmp_path):
+        with pytest.raises(ValueError, match="No such plan file"):
+            sessionRecord.focus(_SID, related_plan=str(tmp_path / "missing.md"), record_dir=tmp_path)
+        assert sessionRecord.read(_SID, tmp_path) == {}
+
+    def test_writes_no_related_plan_when_focus_refuses(self, tmp_path):
+        b = self._plan(tmp_path, "b.md")
+        sessionRecord.update(_SID, {"workstreamId": "first"}, tmp_path)
+
+        with pytest.raises(ValueError):
+            sessionRecord.focus(_SID, workstream_id="second", related_plan=str(b), record_dir=tmp_path)
+
+        assert sessionRecord.read(_SID, tmp_path) == {"workstreamId": "first"}
+
+    def test_cli_focus_adds_a_related_plan(self, tmp_path):
+        b = self._plan(tmp_path, "b.md")
+
+        assert sessionRecord.main(["focus", _SID, f"--related-plan={b}", "--dir", str(tmp_path / "rec")]) == 0
+
+        assert sessionRecord.read(_SID, tmp_path / "rec") == {"relatedPlans": [b.resolve().as_posix()]}
+
+
 _PRED = "8588fa14-b2b7-462c-a6dc-fa6374f2a48a"
 
 

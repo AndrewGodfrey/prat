@@ -22,8 +22,8 @@ function Test-AgentSessionId([string] $SessionId) {
 }
 
 # Records what the session is about: the plan it works on, its workstream id, the session it continues (an id
-# or a unique prefix, whose plan and workstream id it copies), or any of them ('' clears one), and a plan step it
-# works on (added to the ones on record). Changing or clearing a value the record already holds needs -Replace
+# or a unique prefix, whose plan and workstream id it copies), or any of them ('' clears one), a plan step it
+# works on, and another plan it also does work for (each added to the ones on record). Changing or clearing a value the record already holds needs -Replace
 # (sessionRecord.py's `focus`). Outputs the CLI's note when a continued session had nothing to copy.
 function Set-SessionFocus {
     [CmdletBinding()]
@@ -32,6 +32,7 @@ function Set-SessionFocus {
         [AllowEmptyString()] [string] $WorkstreamId,
         [AllowEmptyString()] [string] $ContinuedFrom,
         [string] $Step,
+        [string] $RelatedPlan,
         [switch] $Replace,
         [string] $SessionId = (Get-CurrentAgentSessionId),
         [string] $WorkstreamDir = (Get-SessionWorkstreamDir)
@@ -47,6 +48,7 @@ function Set-SessionFocus {
     if ($PSBoundParameters.ContainsKey('WorkstreamId')) { $fieldArgs += "--workstream-id=$WorkstreamId" }
     if ($PSBoundParameters.ContainsKey('ContinuedFrom')) { $fieldArgs += "--continued-from=$ContinuedFrom" }
     if ($Step) { $fieldArgs += "--step=$Step" }
+    if ($RelatedPlan) { $fieldArgs += "--related-plan=$($PSCmdlet.GetUnresolvedProviderPathFromPSPath($RelatedPlan))" }
     if ($Replace) { $fieldArgs += '--replace' }
     invokeSessionRecordCli 'focus' $SessionId $PSCmdlet.GetUnresolvedProviderPathFromPSPath($WorkstreamDir) $fieldArgs
 }

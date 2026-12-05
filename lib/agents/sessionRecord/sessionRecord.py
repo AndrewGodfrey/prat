@@ -1,5 +1,5 @@
 """One record per agent session: its workstream id, the plan it works on and the steps of it the session worked on,
-the harness running it and where it was launched from, the session it continues, and when it handed its work on to
+other plans it also did work for, the harness running it and where it was launched from, the session it continues, and when it handed its work on to
 a later session.
 
 Each record is `<sessionId>.json` in `default_dir()`. Python callers import this module; pwsh callers
@@ -58,9 +58,10 @@ def read(session_id: str, record_dir: Path | str | None = None) -> dict:
 
 
 def update(session_id: str, changes: dict[str, str], record_dir: Path | str | None = None, *,
-           add_steps: Iterable[str] = ()) -> None:
+           add_steps: Iterable[str] = (), add_related_plans: Iterable[str] = ()) -> None:
     """Sets each field in `changes`; an empty value removes the field, and a record left with no fields is
-    deleted. Appends each of `add_steps` to `steps` as its label (`step_label`), unless already listed. Always
+    deleted. Appends each of `add_steps` to `steps` as its label (`step_label`), unless already listed, and each of
+    `add_related_plans` to `relatedPlans` as its real path, unless it's listed or is the record's `planFile`. Always
     writes the .json form, and deletes a legacy .txt."""
     unknown = set(changes) - set(FIELDS)
     if unknown:
@@ -79,6 +80,13 @@ def update(session_id: str, changes: dict[str, str], record_dir: Path | str | No
             steps = [*steps, label]
     if steps:
         record["steps"] = steps
+    related = record.get("relatedPlans", [])
+    for plan in add_related_plans:
+        held = [*related, *([record["planFile"]] if record.get("planFile") else [])]
+        if not any(_same_path(plan, h) for h in held):
+            related = [*related, _real_path(plan)]
+    if related:
+        record["relatedPlans"] = related
     if record:
         json_path.parent.mkdir(parents=True, exist_ok=True)
         # Replaced whole, so a reader (the statusline polls) never sees a half-written file.
@@ -103,21 +111,22 @@ def step_label(step: str) -> str:
 
 
 def focus(session_id: str, *, plan_file: str | None = None, workstream_id: str | None = None,
-          continued_from: str | None = None, step: str | None = None, replace: bool = False,
-          record_dir: Path | str | None = None) -> str:
+          continued_from: str | None = None, step: str | None = None, related_plan: str | None = None,
+          replace: bool = False, record_dir: Path | str | None = None) -> str:
     """Records what the session is about, once an agent recognizes it: the plan it works on, its workstream id,
     the session it continues, or any of them ("" clears), and a plan step it works on. Refuses, writing nothing,
     to change or clear a field that holds another value unless `replace`; setting the value already held is a
-    no-op. A step is added to the ones the session worked on, never refused. A plan must exist, and is stored as
-    its real path.
+    no-op. A step is added to the ones the session worked on, and a related plan (one it also does work for) to
+    its related plans, both never refused. A plan must exist, and is stored as its real path.
 
     `continued_from` is a session id or a unique prefix of one with a record. The predecessor's plan and
     workstream id fill in whichever of the two isn't passed. Returns a note for the caller to show when the
     predecessor had neither on record, else ""."""
     held = read(session_id, record_dir)
+    for plan in (plan_file, related_plan):
+        if plan and not os.path.isfile(plan):
+            raise ValueError(f"No such plan file: '{plan}'")
     if plan_file:
-        if not os.path.isfile(plan_file):
-            raise ValueError(f"No such plan file: '{plan_file}'")
         plan_file = _real_path(plan_file)
     note = ""
     if continued_from:
@@ -141,8 +150,9 @@ def focus(session_id: str, *, plan_file: str | None = None, workstream_id: str |
             raise ValueError(f"The session's {field} is already '{current}', not '{value}'. Changing it needs "
                              "--replace (-Replace), which is for when the user says so.")
         changes[field] = value
-    if changes or step:
-        update(session_id, changes, record_dir, add_steps=[step] if step else [])
+    if changes or step or related_plan:
+        update(session_id, changes, record_dir, add_steps=[step] if step else [],
+               add_related_plans=[related_plan] if related_plan else [])
     return note
 
 
@@ -270,6 +280,8 @@ def main(argv: list[str] | None = None) -> int:
         verb.add_argument("--workstream-id", dest="workstreamId")
         verb.add_argument("--plan-file", dest="planFile")
         verb.add_argument("--step", help="A plan step the session works on, added to the ones on record.")
+    focus_verb.add_argument("--related-plan", dest="related_plan",
+                            help="Another plan the session also does work for, added to the ones on record.")
     set_verb.add_argument("--harness")
     set_verb.add_argument("--launch-cwd", dest="launchCwd",
                           help="Where the session was launched from, which a resume launches in again.")
@@ -289,7 +301,8 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(read(args.session_id, args.record_dir)))
         elif args.verb == "focus":
             note = focus(args.session_id, plan_file=args.planFile, workstream_id=args.workstreamId,
-                         continued_from=args.continuedFrom, step=args.step, replace=args.replace,
+                         continued_from=args.continuedFrom, step=args.step, related_plan=args.related_plan,
+                         replace=args.replace,
                          record_dir=args.record_dir)
             if note:
                 print(note)

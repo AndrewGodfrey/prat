@@ -1,13 +1,13 @@
 ---
 name: update-session-focus
-description: Record the current session's plan and workstream ID when either becomes known or changes, on resume or handoff, when the session continues an earlier one, when it starts work on another step of its plan, or when the user asks.
+description: Record the current session's plan and workstream ID when either becomes known or changes, on resume or handoff, when the session continues an earlier one, when it starts work on another step of its plan, when it also does work another plan tracks, or when the user asks.
 ---
 
 # Update session focus
 
 `Set-SessionFocus` (on PATH) records what the session is about in its record: `-PlanFile <path>`,
-`-WorkstreamId '<id>'`, or both, and `-Step` for a plan step. It finds the session from the harness's environment,
-and prints nothing on success (except `-ContinuedFrom`'s note, below).
+`-WorkstreamId '<id>'`, or both, `-Step` for a plan step, and `-RelatedPlan` for another plan. It finds the session
+from the harness's environment, and prints nothing on success (except `-ContinuedFrom`'s note, below).
 Several sessions can share one workstream.
 
 ## When, and with what
@@ -25,6 +25,10 @@ Several sessions can share one workstream.
 - **This session starts work on another step of its plan** (e.g. after `/wrap` moved the plan's pointer, the user
   asks for the next step): `-Step 'Step N'`, the step's heading or its `Step N` label. Steps accumulate: this adds
   one, never refuses. A launcher records the step a session was launched on.
+- **This session also does work another plan tracks** (the user brings in an item from plan Y, the session changes
+  one of Y's items, or the user says the work also concerns Y): `-RelatedPlan <path>`. When the session already
+  holds a plan, a second evident plan is related; it's no reason for `-Replace`. Related plans accumulate, never
+  refused; a launcher lists the session under each of them too.
 
 Otherwise, never create a workstream ID or infer one from the conversation; with none known, change nothing.
 

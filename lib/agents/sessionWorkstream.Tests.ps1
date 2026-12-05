@@ -101,6 +101,21 @@ Describe "sessionWorkstream" {
 
             (Get-SessionRecord -SessionId $script:sid -WorkstreamDir $dir).steps | Should -Be @('Step 1', 'Step 2')
         }
+
+        It "-RelatedPlan adds a relative plan, as its absolute path, to the session's related plans" {
+            $dir = "TestDrive:\focus-related"
+            New-Item -ItemType Directory "TestDrive:\related" | Out-Null
+            Set-Content "TestDrive:\related\a.md" '# a'
+            Set-Content "TestDrive:\related\b.md" '# b'
+            Push-Location "TestDrive:\related"
+            try {
+                Set-SessionFocus -PlanFile 'a.md' -SessionId $script:sid -WorkstreamDir $dir
+                Set-SessionFocus -RelatedPlan 'b.md' -SessionId $script:sid -WorkstreamDir $dir
+            } finally { Pop-Location }
+
+            $expected = [IO.Path]::GetFullPath((Resolve-Path "TestDrive:\related\b.md").ProviderPath) -replace '\\', '/'
+            (Get-SessionRecord -SessionId $script:sid -WorkstreamDir $dir).relatedPlans | Should -Be @($expected)
+        }
     }
 
     Context "Read-SessionWorkstreamId" {
@@ -450,6 +465,15 @@ Describe "sessionWorkstream" {
             $record.steps     | Should -Be @('Step 1', 'Step 2')
             $record.handedOff | Should -Not -BeNullOrEmpty
             $record.launchCwd | Should -Be ($dir -replace '\\', '/')
+        }
+
+        It "passes -RelatedPlan on" {
+            $dir = (New-Item -ItemType Directory "TestDrive:\wrapper-related").FullName
+            Set-Content "TestDrive:\wrapper-related.md" '# r'
+            $plan = (Resolve-Path "TestDrive:\wrapper-related.md").ProviderPath
+            & "$PSScriptRoot/../../pathbin/Set-SessionFocus.ps1" -RelatedPlan $plan -SessionId $script:sid -WorkstreamDir $dir
+
+            (Get-SessionRecord -SessionId $script:sid -WorkstreamDir $dir).relatedPlans | Should -Be @(([IO.Path]::GetFullPath($plan)) -replace '\\', '/')
         }
     }
 }
