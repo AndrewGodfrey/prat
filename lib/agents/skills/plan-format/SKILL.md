@@ -45,7 +45,7 @@ planned to implementable detail. Read these keys freely; never hand-edit `state`
 write only via `. "$home/prat/lib/agents/PlanState.ps1"; Set-PlanState ...`. When you finish
 refining a step, set `ready-for-refined-step-review`, in every mode. Whether you may then advance to
 `ready-to-implement` yourself is what `workflow` decides: in `tick-tock` only the user may, through
-`/wrap`, which records their approval of the refined step — so a new or reworked unit stays at
+`/tock`, which records their approval of the refined step — so a new or reworked unit stays at
 `ready-for-refined-step-review` however settled its design felt in conversation. That approval
 covers the step's intent; the agent owns the fidelity of its details to what the user asked for.
 `last` is set by
@@ -57,8 +57,9 @@ from `first` — see PlanState.ps1's header. Once declared, re-point such a unit
 it. It names which of three ways of working the plan runs in, and they differ only in who may
 advance the state:
 
-- `tick-tock` — the user reviews the refined step and the work. Absent or unrecognized values mean
-  this one, since loosening what a session may do needs a value we recognize.
+- `tick-tock` — the user reviews the refined step and the work. The tick is the refine plus the user's
+  review of it; the tock is the implementation plus the user's review of that. Absent or unrecognized
+  values mean this one, since loosening what a session may do needs a value we recognize.
 - `step-review` — the agent refines and implements; the user reviews the work.
 - `branch-review` — the agent refines, implements and commits a run of steps; the user reviews the
   branch.
@@ -72,6 +73,25 @@ to `_done.md` and advances the pointer): in `tick-tock` and `step-review` only t
 close of every step, since the user isn't there to. That closing `/wrap` still runs `/reflect` with no
 code changes even in `branch-review`, where nobody has reviewed a diff yet — the review happens across
 the whole branch afterward instead, so a fix landing here would still reach the user unreviewed.
+
+`commit-grant` is also declared by hand beside `workflow` (`Set-PlanState` carries it), as a block:
+
+```
+commit-grant:
+  branch: main
+  repos: [myrepo, otherrepo]
+```
+
+It means, in any workflow, that the closing `/wrap` commits the unit in those repos, on that branch:
+everything uncommitted there, split as the step's commit proposals say. In return the user keeps those
+repos' staged and unstaged changes clean for it, stashing unrelated work (e.g. a parallel session's)
+first. The commits are the user's, attested by their `/wrap`. A harness may enforce the grant (limit
+commits to those repos and that branch) or not. A grant is needed only for `/wrap` to commit in
+`tick-tock` and `step-review`; with none, `/wrap` reports the proposals for the user to commit.
+`branch-review` commits with or without a grant, and differently: nobody is there to attest a commit, so
+the agent authors one commit per step, made at that step's `/wrap` close after its checks pass, so the
+branch reads back one step at a time. There, the index in the repos it commits to is the agent's for the
+run.
 
 There is no `## Next step:` heading in this format; the frontmatter pointer replaces it.
 (Older plans may still have the heading, or the older single-pointer `current-step` shape — treat
@@ -101,7 +121,8 @@ ignores the title — so re-write both through `Set-PlanState -First` (plus `-La
 unit) and `-Refined` after a renumber.
 
 A run spent working the steps out — restructuring what's left, splitting one, changing direction —
-has no `/wrap`: `/wrap` is approval to move on from a unit, and such a run may have refined nothing.
+has no `/tock` or `/wrap`: those approve moving on from a unit's refine checkpoint and its close, and such a
+run may have refined nothing.
 It writes the pointer and `refined` through `Set-PlanState` as it goes, and ends when the shape is
 right. A request to "discuss" a plan asks for this kind of run: talk it through, take session notes as
 needed, and edit the plan file as decisions land. Executing the plan's steps is out of scope.

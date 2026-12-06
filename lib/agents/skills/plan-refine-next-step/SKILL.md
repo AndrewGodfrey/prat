@@ -79,9 +79,10 @@ dot-sourced; read the current state with `Get-PlanState -PlanFile <plan>`.
 
 - **Then hand off or carry on, per `workflow`** (read it from `Get-PlanState`; see `plan-format` for
   the key and its values):
-  - `tick-tock` — tell the user the pointed-at step is refined and ready for their review. `/wrap`
-    is how they record their approval and advance to `ready-to-implement` — don't propose running
-    it, that's the user's call to make and initiate.
+  - `tick-tock` — tell the user the pointed-at step is refined and ready for their review. `/tock`
+    is how they record their approval and advance to `ready-to-implement`, and the implementation
+    then starts in a fresh session. Don't propose running it: that's the user's call to make and
+    initiate.
   - `step-review` or `branch-review` — the refine checkpoint is yours: advance with
     `Set-PlanState -PlanFile <plan> -State ready-to-implement` and implement the step in this same
     session. Summarize the refined step first, so the user reading along can stop you early.

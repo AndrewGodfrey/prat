@@ -1,7 +1,7 @@
 ---
 name: wrap
-description: Advance the active plan's current unit one lifecycle notch — approve a refined unit, or
-  close a reviewed one. Scopes larger than a unit have their own verbs (`/wrap-session`,
+description: Close the active plan's current unit once the user has reviewed it, committing it under the plan's
+  commit grant. Other transitions and scopes have their own verbs (`/tock`, `/wrap-session`,
   `/land-step`, `/end-plan`). User-invocable only, except in a `branch-review` run, where the agent
   invokes it itself at the close of each step — otherwise do not trigger autonomously.
 ---
@@ -10,15 +10,16 @@ The "active plan" is the plan file most relevant to this session — infer from 
 unclear. A "unit" is the plan's current-unit pointer — a contiguous run of one or more steps
 (`first`..`last`); see PlanState.ps1's header for the design rationale.
 
-This skill advances the active plan one lifecycle notch — records the user's approval of a
-refined unit (at ready-for-refined-step-review) or closes a completed one (at ready-for-user-review) — and
-always runs /reflect, which at this point records findings rather than making changes.
+This skill closes the active plan's completed unit (at ready-for-user-review): it moves the unit to the done file,
+commits it where the plan's commit grant covers, advances the pointer, and always runs /reflect, which at this point
+records findings rather than making changes.
 
-`/wrap` never acts on more than the current unit. The larger scopes each have their own verb, and
-a session that says "wrap" without one of these names means this skill — one notch of one unit:
+`/wrap` never acts on more than the current unit. The other transitions and the larger scopes each have their own
+verb, and a session that says "wrap" without one of these names means this skill: the close of one unit.
 
 | Scope | Verb |
 | --- | --- |
+| a refined unit, approved for implementation | `/tock` — the user's go-ahead at the refine checkpoint |
 | a session, with its unit still open | `/wrap-session` — checkpoints the step bodies, leaves the state alone |
 | a step whose PR has merged | `/land-step` — moves it from pr-workflow's "In review" to the done file |
 | the whole plan | `/end-plan` — runs `/wrap` on the last unit first, then deletes the plan file |
@@ -35,23 +36,10 @@ Get-PlanState -PlanFile <active plan>
 
 Dispatch on `state`:
 
-## `ready-for-refined-step-review` (or `ready-to-refine`) → advance to ready-to-implement
+## `ready-for-refined-step-review` (or `ready-to-refine`) → misfire guard
 
-Invoking `/wrap` here is itself the user's approval of the refined unit — this skill doesn't ask,
-it acts. `ready-to-refine` lands in this arm too: a unit refined by hand or in conversation reaches
-`/wrap` without the refine pass that would have set the other state.
-
-Before writing anything, sanity-check that the pointed-at unit (`first`..`last`) is
-implementable — if it's still terse bullets or has open design questions, say so and stop rather
-than advance.
-
-Otherwise:
-1. 
-```powershell
-Set-PlanState -PlanFile <active plan> -State ready-to-implement
-```
-
-2. Invoke `/reflect` — planning lessons.
+The unit is at its refine checkpoint, which `/wrap` doesn't cross. Change nothing, and point the user at `/tock`,
+which approves a refined unit.
 
 ## `ready-for-user-review` → close the unit
 
@@ -71,7 +59,8 @@ state — don't re-run them here.
   outcomes — what changed and why, not the task list or how conclusions were reached. Do not leave
   a copy in both files. If the done file doesn't exist yet, create it where the `plan-format`
   skill's "Companion files" section says it lives — not alongside the plan — and add the opening
-  pointer line to the plan.
+  pointer line to the plan. The step's commit proposals (written by `/ready-for-user-review`) don't go to the done
+  file: drop them, holding them in this session for the commit below.
   - **Match the done file's own heading convention**, not just the active plan's current one — it
     may keep a numbering sequence the active plan stopped maintaining (e.g. older steps numbered,
     newer ones named-only). Check the done file's existing entries and continue that sequence. If
@@ -95,16 +84,12 @@ state — don't re-run them here.
   says it's a point-in-time snapshot regenerated periodically (not continuously maintained) doesn't
   need hand-patching — it self-corrects at the next regeneration.
 
-- **Suggest commit messages** (not in a `branch-review` run, where the agent commits as it goes). Load
-  `working-with-git` first: its "Commit messages" section decides the messages and the split. For each repo the unit
-  touched that still has uncommitted changes, after the moves above, suggest a message for those changes in the
-  report.
-
 - **If the plan is now complete:**
   - Consider the remaining content in the plan file (title, background, design section, etc.)
     It might have permanent design info that belongs in a document - move that if so.
   - Then, move all remaining content to the done file as a header block, then delete the plan
     file. Skip the pointer-advance step below — there is nothing to advance.
+
 
 - Invoke `/reflect` — review lessons; the implementation `/reflect` already ran at ready-for-user-review.
   Here it records findings and makes no code changes: the user has just closed the unit on the work as they
@@ -127,7 +112,26 @@ state — don't re-run them here.
     whole branch is what the user reviews. Don't treat the missing heading as an error, and don't
     re-point or delete the frontmatter.
 
-- **Report the result.** Name the new pointer and its resulting state, and suggest each repo's commit message. If
+- **Commit**, last, so the unit's commits hold the pointer advance and whatever `/reflect` recorded. It waits with
+  the advance on any open question. Load `working-with-git` first.
+  - In a `branch-review` run there are no proposals: commit the step as one commit, authored by you, of everything
+    uncommitted in the repos it touched, with a message per `working-with-git` (`plan-format`'s commit grant says
+    why).
+  - Otherwise, read the plan's commit grant (`CommitBranch`/`CommitRepos` from `Get-PlanState`). In each repo that
+    has proposals and that the grant names, check the grant's branch is checked out there, then apply the proposals
+    in order: each one that names a file set as its own commit of those files, then the last with everything that
+    remains uncommitted. Use the harness's user-attested commit tool where it has one: the commit is the user's,
+    attested by their `/wrap`, so apply the proposals as they stand, without judging them. The plan and its done
+    file ride along in their repo's last commit. A proposal that splits one file's hunks between commits: for the
+    earlier commit, write a scratch copy of the file as of that commit (HEAD's version plus that commit's hunks),
+    where the commit tool's description says to, and hand it to the tool; the later commit takes the rest from the
+    working tree.
+    The grant decides, not whether this session can run git: a harness with unrestricted git must not commit a unit
+    the user hasn't granted. A repo outside the grant, or with no grant at all, gets its proposals reported for the
+    user to commit.
+
+- **Report the result.** Name the new pointer and its resulting state, the commits made, and any proposals left for
+  the user to commit. If
   the pointer came off the `refined` list (state now `ready-to-implement`), say so explicitly — the user should know
   the next step was pre-planned.
 
@@ -136,14 +140,12 @@ state — don't re-run them here.
 The unit is mid-lifecycle — don't proceed. Point the user at `/ready-for-user-review` (implementation
 finished this session) or `/wrap-session` (pausing mid-unit).
 
-## No frontmatter block → treat as ready-to-refine
+## No frontmatter block → point at `/tock`
 
-If `Get-PlanState` reports `HasFrontmatter` false, the plan predates the state mechanism and is
-being wrapped for the first time. Treat it as `ready-to-refine` and run that flow — `Set-PlanState`
-initializes the frontmatter. This is safe under the convention that implementation goes through
-`/ready-for-user-review` first (which sets a state), so a plan reaching `/wrap` with no frontmatter is one
-where planning just finished. Exception: if this session actually wrote implementation code for the
-unit, use the `ready-for-user-review` close instead.
+If `Get-PlanState` reports `HasFrontmatter` false, the plan predates the state mechanism. Under the convention that
+implementation goes through `/ready-for-user-review` first (which sets a state), a plan reaching `/wrap` with no
+frontmatter is one where planning just finished: change nothing, and point the user at `/tock`. Exception: if this
+session wrote implementation code for the unit, use the `ready-for-user-review` close instead.
 
 ## Unrecognized state → ask
 

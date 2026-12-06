@@ -618,8 +618,12 @@ Describe "Invoke-AgentSession" {
             $appended | Should -BeLike '*work on C:/repos/myrepo*'
             $appended | Should -BeLike '*feature*'
             $appended | Should -BeLike '*C:/repos/myotherrepo*'
-            $appended | Should -BeLike '*one commit per step*'
+            $appended | Should -BeLike '*plan-format*'
             $appended | Should -BeLike '*wrap*'
+            # When to commit, and whose the index is, are the skills' to say: a harness can't tell an
+            # interactive session from a headless one here.
+            $appended | Should -Not -BeLike '*one commit per step*'
+            $appended | Should -Not -BeLike '*is yours*'
         }
 
         It "says nothing about committing when no grant was passed" {
@@ -636,7 +640,7 @@ Describe "Invoke-AgentSession" {
             & $script -Harness 'copilot' -LaunchHook $hook -Context $ctx -CommitBranch 'feature' -CommitRepo @('C:/repos/myrepo')
 
             $captured.instructions | Should -BeLike '*work on C:/repos/myrepo*'
-            $captured.instructions | Should -BeLike '*one commit per step*'
+            $captured.instructions | Should -BeLike '*plan-format*'
         }
 
         It "carries the grant with no context message of its own to carry it in" {
@@ -645,7 +649,7 @@ Describe "Invoke-AgentSession" {
             & $script -Harness 'claude' -LaunchHook $hook -Context $bareCtx -CommitBranch 'feature' -CommitRepo @('C:/repos/myrepo')
 
             $idx = [array]::IndexOf([object[]]$captured.allArgs, '--append-system-prompt')
-            $captured.allArgs[$idx + 1] | Should -BeLike '*one commit per step*'
+            $captured.allArgs[$idx + 1] | Should -BeLike '*plan-format*'
         }
     }
 

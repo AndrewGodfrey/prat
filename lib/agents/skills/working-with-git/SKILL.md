@@ -23,7 +23,8 @@ You make the code changes; the user will review. They may then revert, hand-edit
 some or all of the changes. On their next prompt they expect you to detect the modified state.
 
 'use git only for reading' includes git status, git branch, git show, git log.
-Don't commit, rebase, checkout, merge, or push without explicit instruction.
+Don't commit, rebase, checkout, merge, or push without explicit instruction. One standing instruction is a
+plan's commit grant (see `plan-format`): under it, `/wrap` commits the unit, on `main` too if the grant names it.
 Leave the staging area alone — the user often accumulates accepted changes there instead of committing
 at every step.
 
@@ -56,7 +57,7 @@ commit this as a rename — even if you wouldn't naturally call it one.
 
 ## Commit messages
 
-Whether you commit or only suggest a message (as `/wrap` does when closing a unit):
+Whether you commit or only propose a message (as `/ready-for-user-review` does for the unit's commits):
 
 - **One line.** Add a body only for a short list of unrelated small fixes, or a one-line caveat. Leave out the why:
   it belongs in the code (naming, structure, comments) or design docs.
@@ -79,7 +80,8 @@ Whether you commit or only suggest a message (as `/wrap` does when closing a uni
   say which files or hunks go in which.
 - **Read everything uncommitted**: `git status --short` and `git diff HEAD`, plus untracked files, which `git diff`
   leaves out. The index may hold the user's review progress rather than the commit's boundary. If changes unrelated
-  to the step are present, say so, and leave them out of the step's message.
+  to the step are present, say so, and leave them out of the step's message. In repos a plan's commit grant names,
+  everything uncommitted is the unit's: the user stashes unrelated changes before `/wrap`, so don't mention them.
 
 Examples:
 ```

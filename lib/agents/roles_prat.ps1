@@ -10,7 +10,7 @@
         )
         # Working-coordination plans: creating one, and advancing and closing its units. Opt-in.
         planWorkflow = @(
-            'plan-format', 'pr-workflow', 'start-plan', 'wrap', 'wrap-session', 'ready-for-user-review', 'land-step',
+            'plan-format', 'pr-workflow', 'start-plan', 'tock', 'wrap', 'wrap-session', 'ready-for-user-review', 'land-step',
             'plan-refine-next-step', 'end-plan'
         )
         # Recording the session's plan and workstream id in its session record. A layer that wants every

@@ -64,19 +64,19 @@ function getHarnessDescriptor([string] $harness) {
     return @(Get-AgentHarnessDescriptors -All | Where-Object { $_.name -eq $harness }) | Select-Object -First 1
 }
 
-# What a harness with no commit tool is told instead of flags. Says when to commit as well as what is
-# granted: one commit per step is what makes the branch reviewable a step at a time, and a model
-# handed the rights has no way to infer that.
+# What a harness with no commit tool is told instead of flags: what is granted, and where the rules live.
+# When to commit (each step in a branch-review run, the unit at the user's `/wrap` otherwise) is the skills'
+# to say: this script can't tell an interactive session from an unattended one, and the skills apply to
+# every harness alike.
 function getCommitGrantProse([string] $branch, [string[]] $repoPaths) {
     $repos = @($repoPaths) -join ', '
     return @(
         '# Git commits'
         ''
-        "This session may commit on branch $branch, in $repos. For those repos the index (staging area) is yours " +
-        'for this session, in place of the standing rule that it belongs to the user, and committing needs no ' +
-        'permission. Commit at each wrap boundary, after the wrap checks pass: one commit per step, so the branch ' +
-        'reads back one step at a time. Everything else about git state is unchanged: no push, no amend, no ' +
-        'rebase, no branch switch, and no other repo.'
+        "This plan's commit grant covers branch $branch, in $repos. When to commit there, and how a step's " +
+        "changes split into commits, follow the plan-format skill's commit grant and the wrap skill's close. " +
+        'Everything else about git state is unchanged: no push, no amend, no rebase, no branch switch, and no ' +
+        'other repo.'
     ) -join "`n"
 }
 

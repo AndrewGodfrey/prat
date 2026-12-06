@@ -19,14 +19,21 @@ a second review pass:
 2. **Wrap list + inline requirements.** Work through the plan's "## Wrap list" section (near the
    top of the active plan) if present, and any requirement stated in the unit's own step body/bodies
    (e.g. "Conclude with `/review-changes`"). Fix anything found, and re-verify tests are still green.
-3. Record the transition:
+3. **Commit proposals** (not in a `branch-review` run, where you commit as you go). Load `working-with-git`; its
+   "Commit messages" section decides the messages and the split. Write the proposals into the unit's step body,
+   under a `Commit proposals:` line: per commit, a repo and a message. Where one repo gets several commits (e.g.
+   refactoring separated from a behavior change), each but the last names its file set, and the last takes
+   whatever remains. A split may divide one file's hunks between commits; say so loosely ("part of `foo`") and
+   `/wrap` works out which hunks go where. Show the proposals in the hand-off too. The user may change them in
+   review, by editing them or asking you to.
+4. Record the transition:
    ```powershell
    . "$home/prat/lib/agents/PlanState.ps1"
    Set-PlanState -PlanFile <active plan> -State ready-for-user-review
    ```
-4. Invoke `/reflect` — implementation lessons, captured now while the implementation context is
+5. Invoke `/reflect` — implementation lessons, captured now while the implementation context is
    loaded. (After that, review of the current step may continue in the current session, or may start in a new session).
-5. **In a `branch-review` run, continue in this same turn**: invoke `/wrap` yourself to close the
+6. **In a `branch-review` run, continue in this same turn**: invoke `/wrap` yourself to close the
    unit and move to the next step, rather than stopping for Review mode below — see `plan-format`'s
    workflow section for why.
 
@@ -44,4 +51,5 @@ Do not push toward `/wrap`. Only the user closes a unit — an explicit approval
 invoking `/wrap` themselves.
 
 Before starting additional work connected to the unit (a requested change, a bug fix), first write
-at least a one-line description of it into the relevant step's body in the plan.
+at least a one-line description of it into the relevant step's body in the plan. When the work isn't covered by the
+step's commit proposals, update them as part of it.
