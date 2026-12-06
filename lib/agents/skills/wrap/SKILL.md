@@ -95,9 +95,10 @@ state — don't re-run them here.
   says it's a point-in-time snapshot regenerated periodically (not continuously maintained) doesn't
   need hand-patching — it self-corrects at the next regeneration.
 
-- **Suggest commit messages** (not in a `branch-review` run, where the agent commits as it goes). For each repo the
-  unit touched that still has uncommitted changes, after the moves above, suggest a message for those changes in
-  the report, following `working-with-git`'s "Commit messages".
+- **Suggest commit messages** (not in a `branch-review` run, where the agent commits as it goes). Load
+  `working-with-git` first: its "Commit messages" section decides the messages and the split. For each repo the unit
+  touched that still has uncommitted changes, after the moves above, suggest a message for those changes in the
+  report.
 
 - **If the plan is now complete:**
   - Consider the remaining content in the plan file (title, background, design section, etc.)
