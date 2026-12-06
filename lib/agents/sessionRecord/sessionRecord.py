@@ -1,10 +1,11 @@
 """One record per agent session: its workstream id, the plan it works on and the steps of it the session worked on,
-other plans it also did work for, the harness running it and where it was launched from, the session it continues, and when it handed its work on to
-a later session.
+other plans it also did work for, the harness running it and where it was launched from, the session it continues, when it handed its work on to
+a later session, and its lifecycle state.
 
 Each record is `<sessionId>.json` in `default_dir()`. Python callers import this module; pwsh callers
-run it as a CLI (`set`, `focus`, `get`, `dir`), except the reads agent-statusline.ps1 needs, which read the file
-directly (sessionWorkstream.ps1's Read-SessionWorkstreamId and Get-SessionPlanFile).
+run it as a CLI (`set`, `focus`, `get`, `dir`, `lifecycle`), except
+the reads agent-statusline.ps1 and pl need, which read the files directly (sessionWorkstream.ps1's
+Read-SessionWorkstreamId, Get-SessionPlanFile and Get-SessionRecords).
 
 Two writers updating one session's record at the same moment can lose one update: each reads, merges and
 replaces the whole file.
@@ -19,7 +20,11 @@ from collections.abc import Callable, Iterable
 from datetime import datetime, timezone
 from pathlib import Path
 
-FIELDS = ("workstreamId", "planFile", "harness", "launchCwd", "continuedFrom", "handedOff")
+FIELDS = ("workstreamId", "planFile", "harness", "launchCwd", "continuedFrom", "handedOff", "lifecycle")
+
+# A session's place in the working set, which changes only when the user says so. `running` is no state: each tool
+# derives it from its harness (a lock file, a process scan).
+LIFECYCLE_STATES = ("open", "paused", "temp", "archived")
 
 # Fields holding a path a reader compares or launches in: stored as the real path, so a value written from the
 # sandbox account's shell (where the repos are junctions) names the primary account's path.
@@ -66,6 +71,7 @@ def update(session_id: str, changes: dict[str, str], record_dir: Path | str | No
     unknown = set(changes) - set(FIELDS)
     if unknown:
         raise ValueError(f"Unknown field(s): {', '.join(sorted(unknown))}")
+    _check_lifecycle(changes.get("lifecycle") or "open")
     json_path, txt_path = _paths(session_id, record_dir)
     record = read(session_id, record_dir)
     for field, value in changes.items():
@@ -160,23 +166,71 @@ _UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4
 
 
 def _resolve_predecessor(session_id: str, ref: str, record_dir: Path | str | None) -> tuple[str, dict]:
-    """The full id and record of the session `ref` names: an exact id, else the one other session whose
-    id it prefixes. A full UUID that matches no record is a session with none: ({id}, {})."""
+    """The full id and record of the session `ref` names (`_resolve_session`), which mustn't be this session."""
+    if _SESSION_ID.match(ref) and ref == session_id:
+        raise ValueError(f"Session {session_id} can't continue itself.")
+    predecessor = _resolve_session(ref, record_dir, exclude=session_id)
+    return predecessor, read(predecessor, record_dir)
+
+
+def _resolve_session(ref: str, record_dir: Path | str | None, exclude: str | None = None) -> str:
+    """The full id of the session `ref` names: an exact id, else the one session other than `exclude` whose id it
+    prefixes. A full UUID that matches no record is a session with none."""
     if not _SESSION_ID.match(ref):
         raise ValueError(f"Invalid session id: '{ref}'")
-    if ref == session_id:
-        raise ValueError(f"Session {session_id} can't continue itself.")
     ids = {p.stem for d in _dirs(record_dir) for pattern in (f"{ref}*.json", f"{ref}*.txt") for p in d.glob(pattern)}
-    candidates = sorted(i for i in ids if _SESSION_ID.match(i) and i != session_id)
+    candidates = sorted(i for i in ids if _SESSION_ID.match(i) and i != exclude)
     if ref in candidates:
         candidates = [ref]
     if len(candidates) > 1:
         raise ValueError(f"Ambiguous session id '{ref}': matches {', '.join(candidates)}")
     if candidates:
-        return candidates[0], read(candidates[0], record_dir)
+        return candidates[0]
     if _UUID.match(ref):
-        return ref, {}
+        return ref
     raise ValueError(f"No session record matches '{ref}'. If that session has no record, pass its full id.")
+
+
+def set_lifecycle(targets: Iterable[str], state: str, record_dir: Path | str | None = None) -> list[str]:
+    """Sets the lifecycle state of the sessions `targets` name, and returns their ids. A target is a plan file, naming
+    every session whose record has it as its plan, or else a session (`_resolve_session`). Every target is resolved
+    before anything is written, so a bad one changes nothing."""
+    _check_lifecycle(state)
+    session_ids: list[str] = []
+    for target in targets:
+        if os.path.isfile(target):
+            named = sorted(sid for sid, record in read_all(record_dir).items()
+                           if isinstance(record.get("planFile"), str) and _same_path(record["planFile"], target))
+            if not named:
+                raise ValueError(f"No session record names plan '{target}'")
+        else:
+            named = [_resolve_session(target, record_dir)]
+        session_ids += [sid for sid in named if sid not in session_ids]
+    for sid in session_ids:
+        update(sid, {"lifecycle": state}, record_dir)
+    return session_ids
+
+
+def _check_lifecycle(state: str) -> None:
+    if state not in LIFECYCLE_STATES:
+        raise ValueError(f"Invalid lifecycle state '{state}': expected one of {', '.join(LIFECYCLE_STATES)}")
+
+
+def read_all(record_dir: Path | str | None = None) -> dict[str, dict]:
+    """Every session's .json record, by session id: the record dir's, then the legacy dirs' for sessions it has none
+    for. An unreadable record is skipped, as is a legacy .txt (which holds only a workstream id)."""
+    records: dict[str, dict] = {}
+    for d in _dirs(record_dir):
+        if not d.is_dir():
+            continue
+        for path in d.glob("*.json"):
+            if path.stem in records or not _SESSION_ID.match(path.stem):
+                continue
+            try:
+                records[path.stem] = _from_json(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+    return records
 
 
 def _real_path(path: str) -> str:
@@ -271,8 +325,14 @@ def main(argv: list[str] | None = None) -> int:
                                                 "refuses to change a held value without --replace.")
     get_verb = verbs.add_parser("get", help="Print a session's record as JSON ({} when none).")
     verbs.add_parser("dir", help="Print the default record dir.")
+    lifecycle_verb = verbs.add_parser("lifecycle", help="Set the lifecycle state of TARGETs' sessions.")
+    lifecycle_verb.add_argument("state", choices=LIFECYCLE_STATES)
+    lifecycle_verb.add_argument("targets", nargs="+", metavar="TARGET",
+                                help="a plan file (every session whose record has it as its plan), or a session id "
+                                     "or a unique prefix of one with a record")
     for verb in (set_verb, focus_verb, get_verb):
         verb.add_argument("session_id")
+    for verb in (set_verb, focus_verb, get_verb, lifecycle_verb):
         verb.add_argument("--dir", dest="record_dir")
         verb.add_argument("--legacy-dir", dest="legacy_dirs", action="append", default=[],
                           help="A dir to read a record from when the record dir has none (LEGACY_DIRS); repeatable.")
@@ -299,6 +359,9 @@ def main(argv: list[str] | None = None) -> int:
             print(default_dir())
         elif args.verb == "get":
             print(json.dumps(read(args.session_id, args.record_dir)))
+        elif args.verb == "lifecycle":
+            for sid in set_lifecycle(args.targets, args.state, args.record_dir):
+                print(f"{args.state}: {sid}")
         elif args.verb == "focus":
             note = focus(args.session_id, plan_file=args.planFile, workstream_id=args.workstreamId,
                          continued_from=args.continuedFrom, step=args.step, related_plan=args.related_plan,

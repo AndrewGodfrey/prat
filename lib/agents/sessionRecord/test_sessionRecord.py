@@ -728,3 +728,127 @@ class TestLaunchCwd:
         sessionRecord.update(_SID, {"launchCwd": ""}, tmp_path / "rec")
 
         assert sessionRecord.read(_SID, tmp_path / "rec") == {"harness": "pi"}
+
+
+class TestReadAll:
+    def test_returns_every_json_record_by_session_id(self, tmp_path):
+        sessionRecord.update(_SID, {"harness": "claude"}, tmp_path)
+        sessionRecord.update(_PRED, {"workstreamId": "ws"}, tmp_path)
+
+        assert sessionRecord.read_all(tmp_path) == {_SID: {"harness": "claude"}, _PRED: {"workstreamId": "ws"}}
+
+    def test_skips_unreadable_records_legacy_txt_and_bad_names(self, tmp_path):
+        sessionRecord.update(_SID, {"harness": "claude"}, tmp_path)
+        (tmp_path / f"{_PRED}.json").write_text("{", encoding="utf-8")
+        (tmp_path / "list.json").write_text("[]", encoding="utf-8")
+        (tmp_path / "a b.json").write_text("{}", encoding="utf-8")
+        (tmp_path / "old.txt").write_text("ws", encoding="utf-8")
+
+        assert sessionRecord.read_all(tmp_path) == {_SID: {"harness": "claude"}}
+
+    def test_the_record_dir_wins_over_a_legacy_dir(self, tmp_path, monkeypatch):
+        current, legacy = tmp_path / "current", tmp_path / "legacy"
+        legacy.mkdir()
+        monkeypatch.setattr(sessionRecord, "LEGACY_DIRS", [legacy])
+        (legacy / f"{_SID}.json").write_text('{"workstreamId": "old"}', encoding="utf-8")
+        (legacy / f"{_PRED}.json").write_text('{"workstreamId": "pred"}', encoding="utf-8")
+        sessionRecord.update(_SID, {"workstreamId": "new"}, current)
+
+        assert sessionRecord.read_all(current) == {_SID: {"workstreamId": "new"}, _PRED: {"workstreamId": "pred"}}
+
+    def test_empty_when_the_dir_is_missing(self, tmp_path):
+        assert sessionRecord.read_all(tmp_path / "none") == {}
+
+
+class TestLifecycle:
+    def _plan(self, tmp_path, name="plan.md"):
+        path = tmp_path / name
+        path.write_text("# plan", encoding="utf-8")
+        return str(path)
+
+    def test_update_takes_each_lifecycle_state_and_empty_clears_it(self, tmp_path):
+        for state in ("open", "paused", "temp", "archived"):
+            sessionRecord.update(_SID, {"lifecycle": state, "harness": "claude"}, tmp_path)
+            assert _json(tmp_path)["lifecycle"] == state
+
+        sessionRecord.update(_SID, {"lifecycle": ""}, tmp_path)
+
+        assert _json(tmp_path) == {"harness": "claude"}
+
+    def test_update_refuses_another_lifecycle_value_and_writes_nothing(self, tmp_path):
+        with pytest.raises(ValueError, match="bogus"):
+            sessionRecord.update(_SID, {"lifecycle": "bogus", "harness": "claude"}, tmp_path)
+
+        assert sessionRecord.read(_SID, tmp_path) == {}
+
+    def test_sets_the_state_of_sessions_named_by_id_keeping_their_other_fields(self, tmp_path):
+        sessionRecord.update(_SID, {"harness": "claude", "lifecycle": "open"}, tmp_path)
+
+        changed = sessionRecord.set_lifecycle([_SID, _PRED], "archived", tmp_path)
+
+        assert changed == [_SID, _PRED]
+        assert _json(tmp_path) == {"harness": "claude", "lifecycle": "archived"}
+        assert _json(tmp_path, _PRED) == {"lifecycle": "archived"}
+
+    def test_resolves_a_unique_prefix_of_a_recorded_session(self, tmp_path):
+        sessionRecord.update(_PRED, {"harness": "claude"}, tmp_path)
+
+        assert sessionRecord.set_lifecycle(["8588"], "paused", tmp_path) == [_PRED]
+        assert _json(tmp_path, _PRED)["lifecycle"] == "paused"
+
+    def test_an_unmatched_prefix_raises(self, tmp_path):
+        with pytest.raises(ValueError, match="No session record matches '8588'"):
+            sessionRecord.set_lifecycle(["8588"], "paused", tmp_path)
+
+    def test_a_plan_names_every_session_whose_record_has_it_as_its_plan(self, tmp_path):
+        plan, other = self._plan(tmp_path), self._plan(tmp_path, "other.md")
+        records = tmp_path / "rec"
+        sessionRecord.focus(_SID, plan_file=plan, record_dir=records)
+        sessionRecord.focus(_PRED, plan_file=plan.upper(), record_dir=records)
+        sessionRecord.focus("third", plan_file=other, record_dir=records)
+        sessionRecord.focus("fourth", related_plan=plan, record_dir=records)
+
+        changed = sessionRecord.set_lifecycle([plan], "archived", records)
+
+        assert sorted(changed) == sorted([_SID, _PRED])
+        assert {sid: r.get("lifecycle") for sid, r in sessionRecord.read_all(records).items()} == {
+            _SID: "archived", _PRED: "archived", "third": None, "fourth": None}
+
+    def test_a_plan_no_record_names_raises(self, tmp_path):
+        with pytest.raises(ValueError, match="No session record names plan"):
+            sessionRecord.set_lifecycle([self._plan(tmp_path)], "archived", tmp_path / "rec")
+
+    def test_a_session_named_twice_is_changed_once(self, tmp_path):
+        plan = self._plan(tmp_path)
+        sessionRecord.focus(_SID, plan_file=plan, record_dir=tmp_path / "rec")
+
+        assert sessionRecord.set_lifecycle([_SID, plan], "temp", tmp_path / "rec") == [_SID]
+
+    def test_one_bad_target_writes_nothing(self, tmp_path):
+        with pytest.raises(ValueError, match="nomatch"):
+            sessionRecord.set_lifecycle([_SID, "nomatch"], "archived", tmp_path)
+
+        assert sessionRecord.read(_SID, tmp_path) == {}
+
+    def test_an_invalid_state_raises_before_resolving(self, tmp_path):
+        with pytest.raises(ValueError, match="bogus"):
+            sessionRecord.set_lifecycle([_SID], "bogus", tmp_path)
+
+    @pytest.mark.parametrize("state", ["open", "paused", "temp", "archived"])
+    def test_cli_sets_the_state_and_prints_each_session(self, tmp_path, capsys, state):
+        assert sessionRecord.main(["lifecycle", state, _SID, _PRED, "--dir", str(tmp_path)]) == 0
+
+        assert capsys.readouterr().out.splitlines() == [f"{state}: {_SID}", f"{state}: {_PRED}"]
+        assert _json(tmp_path)["lifecycle"] == state
+
+    def test_cli_refuses_an_unknown_state(self, tmp_path, capsys):
+        with pytest.raises(SystemExit) as raised:
+            sessionRecord.main(["lifecycle", "bogus", _SID, "--dir", str(tmp_path)])
+
+        assert raised.value.code == 2
+        assert "bogus" in capsys.readouterr().err
+
+    def test_cli_fails_with_a_message_for_a_bad_target(self, tmp_path, capsys):
+        assert sessionRecord.main(["lifecycle", "archived", "nomatch", "--dir", str(tmp_path)]) == 1
+
+        assert "No session record matches 'nomatch'" in capsys.readouterr().err

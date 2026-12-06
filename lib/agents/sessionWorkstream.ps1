@@ -78,10 +78,30 @@ function Set-SessionRecord {
     invokeSessionRecordCli 'set' $SessionId $PSCmdlet.GetUnresolvedProviderPathFromPSPath($WorkstreamDir) $fieldArgs
 }
 
-# Outputs what the CLI prints on success: nothing, or a note for the user.
-function invokeSessionRecordCli([string] $verb, [string] $sessionId, [string] $dir, [string[]] $fieldArgs) {
+# Sets the lifecycle state of the sessions each -Target names: a session id or a unique prefix of one with a record,
+# or a plan file (relative to $PWD), naming every session whose record has it as its plan. Defaults to the current
+# agent session. Outputs a line per session changed. A target that names nothing throws, and nothing is written.
+function Set-SessionLifecycle {
+    [CmdletBinding()]
+    param(
+        # One of sessionRecord.py's LIFECYCLE_STATES, which its CLI checks.
+        [Parameter(Mandatory)] [string] $State,
+        [string[]] $Target = @(Get-CurrentAgentSessionId),
+        [string] $WorkstreamDir = (Get-SessionWorkstreamDir)
+    )
+    $targets = @($Target | Where-Object { $_ })
+    if (-not $targets) { throw "No session id: pass -Target, or run inside an agent session." }
+    $targets = @($targets | ForEach-Object {
+        if (Test-Path -LiteralPath $_ -PathType Leaf) { $PSCmdlet.GetUnresolvedProviderPathFromPSPath($_) } else { $_ }
+    })
+    invokeSessionRecordCli 'lifecycle' (@($State) + $targets) $PSCmdlet.GetUnresolvedProviderPathFromPSPath($WorkstreamDir) @()
+}
+
+# Outputs what the CLI prints on success: nothing, or a note for the user. $positional is the verb's session id, or
+# `lifecycle`'s state and targets.
+function invokeSessionRecordCli([string] $verb, [string[]] $positional, [string] $dir, [string[]] $fieldArgs) {
     $legacyArgs = @(Get-SessionRecordLegacyDirs | ForEach-Object { "--legacy-dir=$_" })
-    $out = python "$PSScriptRoot/sessionRecord/sessionRecord.py" $verb $sessionId @fieldArgs --dir $dir @legacyArgs 2>&1
+    $out = python "$PSScriptRoot/sessionRecord/sessionRecord.py" $verb @positional @fieldArgs --dir $dir @legacyArgs 2>&1
     if ($LASTEXITCODE -ne 0) { throw "sessionRecord.py $verb failed: $($out -join "`n")" }
     $out
 }

@@ -237,6 +237,63 @@ Describe "sessionWorkstream" {
         }
     }
 
+    Context "Set-SessionLifecycle" {
+        It "sets the state of each session named, and outputs what changed" {
+            $dir = "TestDrive:\life-ids"
+            $other = '8588fa14-b2b7-462c-a6dc-fa6374f2a48a'
+            Set-SessionRecord -Harness 'claude' -SessionId $script:sid -WorkstreamDir $dir
+
+            $out = Set-SessionLifecycle -State archived -Target $script:sid, $other -WorkstreamDir $dir
+
+            $out | Should -Be @("archived: $($script:sid)", "archived: $other")
+            (Get-SessionRecord -SessionId $script:sid -WorkstreamDir $dir).lifecycle | Should -Be 'archived'
+            (Get-SessionRecord -SessionId $script:sid -WorkstreamDir $dir).harness   | Should -Be 'claude'
+            (Get-SessionRecord -SessionId $other -WorkstreamDir $dir).lifecycle      | Should -Be 'archived'
+        }
+
+        It "passes each state on" -ForEach @('open', 'paused', 'temp', 'archived') {
+            $dir = "TestDrive:\life-$_"
+            Set-SessionLifecycle -State $_ -Target $script:sid -WorkstreamDir $dir | Out-Null
+
+            (Get-SessionRecord -SessionId $script:sid -WorkstreamDir $dir).lifecycle | Should -Be $_
+        }
+
+        It "resolves a relative plan against the current dir, naming the sessions whose record has it" {
+            $dir = "TestDrive:\life-plan"
+            New-Item -ItemType Directory "TestDrive:\life-plans" | Out-Null
+            Set-Content "TestDrive:\life-plans\p.md" '# p'
+            Set-SessionFocus -PlanFile "TestDrive:\life-plans\p.md" -SessionId $script:sid -WorkstreamDir $dir
+            Push-Location "TestDrive:\life-plans"
+            try {
+                Set-SessionLifecycle -State paused -Target 'p.md' -WorkstreamDir $dir | Out-Null
+            } finally { Pop-Location }
+
+            (Get-SessionRecord -SessionId $script:sid -WorkstreamDir $dir).lifecycle | Should -Be 'paused'
+        }
+
+        It "defaults to the current agent session" {
+            # A full id: a session with no record yet is named by one.
+            Mock Get-CurrentAgentSessionId { '11111111-2222-3333-4444-555555555555' }
+            $dir = "TestDrive:\life-default"
+            Set-SessionLifecycle -State temp -WorkstreamDir $dir | Out-Null
+
+            (Get-SessionRecord -SessionId '11111111-2222-3333-4444-555555555555' -WorkstreamDir $dir).lifecycle | Should -Be 'temp'
+        }
+
+        It "throws when no session id is available" {
+            Mock Get-CurrentAgentSessionId { $null }
+            { Set-SessionLifecycle -State temp -WorkstreamDir "TestDrive:\life-nosid" } | Should -Throw '*session id*'
+        }
+
+        It "throws the CLI's message for a target that matches nothing" {
+            { Set-SessionLifecycle -State open -Target 'nomatch' -WorkstreamDir "TestDrive:\life-bad" } | Should -Throw "*No session record matches 'nomatch'*"
+        }
+
+        It "rejects an unknown state" {
+            { Set-SessionLifecycle -State 'bogus' -Target $script:sid -WorkstreamDir "TestDrive:\life-bogus" } | Should -Throw '*bogus*'
+        }
+    }
+
     Context "Get-SessionRecord" {
         It "returns the record's fields, a single step still as a list" {
             $dir = "TestDrive:\get-record"
@@ -474,6 +531,21 @@ Describe "sessionWorkstream" {
             & "$PSScriptRoot/../../pathbin/Set-SessionFocus.ps1" -RelatedPlan $plan -SessionId $script:sid -WorkstreamDir $dir
 
             (Get-SessionRecord -SessionId $script:sid -WorkstreamDir $dir).relatedPlans | Should -Be @(([IO.Path]::GetFullPath($plan)) -replace '\\', '/')
+        }
+
+        It "Set-SessionLifecycle passes the state and targets on" {
+            $dir = (New-Item -ItemType Directory "TestDrive:\wrapper-lifecycle").FullName
+            & "$PSScriptRoot/../../pathbin/Set-SessionLifecycle.ps1" -State paused -Target $script:sid -WorkstreamDir $dir | Out-Null
+
+            (Get-SessionRecord -SessionId $script:sid -WorkstreamDir $dir).lifecycle | Should -Be 'paused'
+        }
+
+        It "Set-SessionLifecycle defaults to the current agent session" {
+            Mock Get-CurrentAgentSessionId { '11111111-2222-3333-4444-555555555555' }
+            $dir = (New-Item -ItemType Directory "TestDrive:\wrapper-lifecycle-default").FullName
+            & "$PSScriptRoot/../../pathbin/Set-SessionLifecycle.ps1" -State archived -WorkstreamDir $dir | Out-Null
+
+            (Get-SessionRecord -SessionId '11111111-2222-3333-4444-555555555555' -WorkstreamDir $dir).lifecycle | Should -Be 'archived'
         }
     }
 }
