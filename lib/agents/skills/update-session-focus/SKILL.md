@@ -1,6 +1,6 @@
 ---
 name: update-session-focus
-description: Record the current session's plan and workstream ID when either becomes known or changes, on resume or handoff, when the session continues an earlier one, when it starts work on another step of its plan, when it also does work another plan tracks, or when the user asks.
+description: Record the session's plan, plan step and workstream ID. Use when the current turn makes one evident that the previous turn didn't. A ticket or branch named as the work makes a workstream ID evident.
 ---
 
 # Update session focus
@@ -13,8 +13,11 @@ Several sessions can share one workstream.
 ## When, and with what
 
 - **The user or the project's workflow supplies an ID:** use it verbatim, with `-Replace`.
-- **A plan is named or evident as this session's work** (e.g. "do the next step of plan X"): `-PlanFile`. A plan
-  doesn't imply a workstream ID.
+- **A plan is named or evident as this session's work** (e.g. "do the next step of plan X"): `-PlanFile`. That
+  includes a plan named by a nickname ("our parser plan": find its file), one a search finds covering the work
+  (its open step, or an item it lists), and one you create for this work. With several candidates and none
+  obviously the one, name them in your reply and record none until the user picks. A plan doesn't imply a
+  workstream ID.
 - **A ticket is named as the work:** its ID, verbatim, is the workstream ID, even if the work turns out to overlap
   other tickets. The user renames the workstream if needed.
 - **A branch is named as the work:** the branch name's last `/`-separated segment is the workstream ID.
@@ -25,10 +28,11 @@ Several sessions can share one workstream.
 - **This session starts work on another step of its plan** (e.g. after `/wrap` moved the plan's pointer, the user
   asks for the next step): `-Step 'Step N'`, the step's heading or its `Step N` label. Steps accumulate: this adds
   one, never refuses. A launcher records the step a session was launched on.
-- **This session also does work another plan tracks** (the user brings in an item from plan Y, the session changes
-  one of Y's items, or the user says the work also concerns Y): `-RelatedPlan <path>`. When the session already
-  holds a plan, a second evident plan is related; it's no reason for `-Replace`. Related plans accumulate, never
-  refused; a launcher lists the session under each of them too.
+- **Another plan relates to this session's work**: `-RelatedPlan <path>`. That includes a plan the session also does
+  work for (the user brings in an item from plan Y, the session changes one of Y's items, or the user says the work
+  also concerns Y), an existing plan a search finds about related work rather than this work, and one you create for
+  later work. When the session already holds a plan, a second evident plan is related; it's no reason for
+  `-Replace`. Related plans accumulate, never refused; a launcher lists the session under each of them too.
 
 Otherwise, never create a workstream ID or infer one from the conversation; with none known, change nothing.
 
