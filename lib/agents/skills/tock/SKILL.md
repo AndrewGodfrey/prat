@@ -38,7 +38,11 @@ Set-PlanState -PlanFile <active plan> -State ready-to-implement
 
 2. Invoke `/reflect`: planning lessons.
 
-3. Stop. The implementation starts in a fresh session, not this one.
+3. Mark this session as handed off, so a launcher stops offering it as the one to resume:
+   `Set-SessionRecord -HandedOff` (on PATH; prints nothing on success). If it fails, report that and carry on.
+
+4. Stop. Tell the user to exit this session: the implementation starts in a fresh one, which a launcher
+   may start once this one exits.
 
 ## No frontmatter block → treat as ready-to-refine
 
