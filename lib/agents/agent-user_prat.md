@@ -213,7 +213,10 @@ checked the result. Five sharp recurring instances:
 
 - Before claiming a function "never raises" or "handles all failure modes", trace every I/O/external
   call inside it — don't generalize from the exception types its try/except already names.
-- A declining count may just mean less activity — normalize against volume before calling it a trend.
+- A rate needs the denominator it claims: normalize a count against the occasions the thing could have
+  happened, not the total — a declining count may just mean less activity. "7 of 279 exchanges followed
+  the instruction" is not a compliance rate unless the other 272 were opportunities. Where the
+  opportunity set is unmeasured, report the bare count and say so.
 - A subagent's own hedge on one item ("not yet inspected", "likely") isn't covered by the rest of its
   report's verification — chase it down yourself before relaying the overall finding as settled.
 - A null result from code you just built, can just mean there's a bug. Before reporting absence, make
