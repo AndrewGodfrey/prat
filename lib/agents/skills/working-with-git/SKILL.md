@@ -67,7 +67,8 @@ Whether you commit or only propose a message (as `/ready-for-user-review` does f
   (`agent-user`), or a subsystem (`profile`, `coverage`). Join two with `/` (`wrap/land-step`). Leave the area out
   when the change spans the repo, or the verb phrase already names the thing:
   `extract function 'Get-AgentSkillSources'`.
-- **Short**: aim for under 80 characters. Past that, join the parts with `, ` or `; `. If it's still hard to fit,
+- **Short**: aim for under 80 characters. Drop a word the rest implies: "adopt X" already says X was qualified. Past
+  that, join the parts with `, ` or `; `. If it's still hard to fit,
   consider splitting the change into smaller, more focused commits.
 - **Name things exactly**, in `'quotes'` or backticks.
 - **Describe the outcome, not the mechanism**: `profile: if prat isn't installed on a machine, say so instead of
@@ -86,6 +87,7 @@ Whether you commit or only propose a message (as `/ready-for-user-review` does f
 Examples:
 ```
 extract script `GetCoverageScope`
+add skill `check-prat-layers`
 `t`: don't require `-Focus` if you use `-RepoRoot`
 bootstrap: add a 3rd phase, so we can avoid Windows PowerShell earlier
 pwsh-coding: in mocks, use $PesterBoundParameters
