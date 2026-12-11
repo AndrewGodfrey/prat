@@ -86,6 +86,23 @@ Describe "Invoke-CodebaseCommand" {
         $result | Should -BeNull
     }
 
+    It "Throws for 'test' when nothing can run it, rather than NOPing like the other commands" {
+        $testCbDirFwd = $testCbDir.Replace('\', '/')
+        "@{ '.' = @{ repos = @{ nopTest = @{ root = `"$testCbDirFwd`" } } } }" |
+            Out-File "TestDrive:\nop-test-profile.ps1"
+        $profilePath = (Get-Item "TestDrive:\nop-test-profile.ps1").FullName.Replace('\', '/')
+        Mock Get-RepoProfileFiles -ModuleName PratBase { return @($profilePath) }
+        Push-Location $testCbDir
+        # testCb's own root holds no pytest/dotnet marker (its conftest.py is one level down, in
+        # pytestSub), so detection finds nothing and there is no `test` to fall back on.
+
+        $thrown = { &$scriptToTest "test" } | Should -Throw -PassThru
+
+        $thrown.Exception.Message | Should -BeLike "*nopTest*"
+        $thrown.Exception.Message | Should -BeLike "*no tests to run*"
+        $thrown.Exception.Message | Should -BeLike "*subdirectory*"
+    }
+
     It "Runs a command specified as a string script path" {
         $testDir = (Get-Item "TestDrive:\").FullName.TrimEnd('\').Replace('\', '/')
         $testCbDirFwd = $testCbDir.Replace('\', '/')

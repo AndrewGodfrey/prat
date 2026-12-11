@@ -75,6 +75,11 @@ test command (pytest, `dotnet test`, Pester) directly as a substitute; that sile
 guarantees (coverage collection, working directory, output location) and is never an acceptable
 resolution on its own.
 
+"Project '<id>' has no tests to run" is one of these. `t` raises it instead of returning silently,
+because a run that prints nothing reads like a pass. Framework detection looks at the project root
+only (`pyproject.toml`, `conftest.py`, `test_*.py`), so tests one directory down are invisible: put a
+marker in the root, or register that directory as its own project.
+
 ## Integration-tagged tests are excluded by default
 
 Without `-Integration`/`-IncludeIntegrationTests`, integration tests are filtered out — for Pester

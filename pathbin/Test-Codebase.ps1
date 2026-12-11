@@ -5,7 +5,8 @@
 # Recommended alias: t
 #
 # .NOTES
-# What this does, depends on the codebase. It might do nothing.
+# What this does depends on the codebase, but it never quietly does nothing: a project with no runnable
+# tests is an error, since a silent run reads like a pass (Invoke-CodebaseCommand.ps1).
 # The purpose of this is to provide a consistent dev inner loop. I alias 't' to run this directly, or 'x' to run it as part of a larger loop.
 #
 # Coverage output: when coverage is enabled (the default), writes cobertura XML to

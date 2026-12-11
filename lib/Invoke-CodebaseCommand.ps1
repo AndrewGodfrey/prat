@@ -34,6 +34,15 @@ if ($MyInvocation.InvocationName -ne '.') {
 
     $command = Resolve-EffectiveCommand $CommandName $project
     if ($null -eq $command) {
+        # A project with nothing to build or deploy is ordinary, so those stay a quiet NOP. A test
+        # run that quietly does nothing is not: it prints no summary, and reads exactly like a pass.
+        if ($CommandName -eq "test") {
+            throw "Project '$($project.id)' has no tests to run: it declares no 'test' command, and no " +
+                  "framework marker was found in its root ($($project.root)). A pytest marker " +
+                  "(pyproject.toml, conftest.py or test_*.py) has to sit in the project root itself; one in a " +
+                  "subdirectory is not detected. Either declare a 'test' command for the project, or register " +
+                  "the subdirectory holding the marker as its own project."
+        }
         Write-Verbose "$($CommandName): NOP"
         return
     }
