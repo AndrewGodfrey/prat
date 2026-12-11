@@ -21,10 +21,12 @@ a second review pass:
    (e.g. "Conclude with `/review-changes`"). Fix anything found, and re-verify tests are still green.
 3. **Commit proposals** (not in a `branch-review` run, where you commit as you go). Load `working-with-git`; its
    "Commit messages" section decides the messages and the split. Write the proposals into the unit's step body,
-   under a `Commit proposals:` line: per commit, a repo and a message. Where one repo gets several commits (e.g.
-   refactoring separated from a behavior change), each but the last names its file set, and the last takes
-   whatever remains. A split may divide one file's hunks between commits; say so loosely ("part of `foo`") and
-   `/wrap` works out which hunks go where. Show the proposals in the hand-off too. The user may change them in
+   under a `Commit proposals:` line: per commit, a repo, a message, and the files it takes, by repo-relative path.
+   List every file, the plan's own working notes included, rather than ending with "the rest": another session
+   may have uncommitted work in the same repo, and an explicit list keeps it out. Where one repo gets several
+   commits (e.g. refactoring separated from a behavior change), each lists its own files. A split may divide one
+   file's hunks between commits; say so loosely ("part of `foo`") and `/wrap` works out which hunks go where. Show
+   the proposals in the hand-off too. The user may change them in
    review, by editing them or asking you to.
 4. Record the transition:
    ```powershell

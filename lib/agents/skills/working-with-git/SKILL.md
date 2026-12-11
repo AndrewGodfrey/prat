@@ -81,8 +81,8 @@ Whether you commit or only propose a message (as `/ready-for-user-review` does f
   say which files or hunks go in which.
 - **Read everything uncommitted**: `git status --short` and `git diff HEAD`, plus untracked files, which `git diff`
   leaves out. The index may hold the user's review progress rather than the commit's boundary. If changes unrelated
-  to the step are present, say so, and leave them out of the step's message. In repos a plan's commit grant names,
-  everything uncommitted is the unit's: the user stashes unrelated changes before `/wrap`, so don't mention them.
+  to the step are present, say so, and leave them out of the step's message and its file lists. Another session may
+  be working in the same repo, so a commit proposal lists its files rather than taking whatever is uncommitted.
 
 Examples:
 ```

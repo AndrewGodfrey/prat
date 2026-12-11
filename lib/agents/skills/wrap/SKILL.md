@@ -119,10 +119,12 @@ state — don't re-run them here.
     why).
   - Otherwise, read the plan's commit grant (`CommitBranch`/`CommitRepos` from `Get-PlanState`). In each repo that
     has proposals and that the grant names, check the grant's branch is checked out there, then apply the proposals
-    in order: each one that names a file set as its own commit of those files, then the last with everything that
-    remains uncommitted. Use the harness's user-attested commit tool where it has one: the commit is the user's,
-    attested by their `/wrap`, so apply the proposals as they stand, without judging them. The plan and its done
-    file ride along in their repo's last commit. A proposal that splits one file's hunks between commits: for the
+    in order, each as a commit of exactly the files it lists. Use the harness's user-attested commit tool where it
+    has one: the commit is the user's, attested by their `/wrap`, so apply the proposals as they stand, without
+    judging them. Files this close itself wrote (the plan, its done file, anything `/reflect` recorded) join their
+    repo's last commit. Anything else uncommitted is not the unit's, whoever made it: leave it, and name it in the
+    report in one line. An older proposal that ends with "the rest" or names no files: list the files it would
+    take, and leave out any the unit didn't touch. A proposal that splits one file's hunks between commits: for the
     earlier commit, write a scratch copy of the file as of that commit (HEAD's version plus that commit's hunks),
     where the commit tool's description says to, and hand it to the tool; the later commit takes the rest from the
     working tree.

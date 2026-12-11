@@ -83,9 +83,8 @@ commit-grant:
 ```
 
 It means, in any workflow, that the closing `/wrap` commits the unit in those repos, on that branch:
-everything uncommitted there, split as the step's commit proposals say. In return the user keeps those
-repos' staged and unstaged changes clean for it, stashing unrelated work (e.g. a parallel session's)
-first. The commits are the user's, attested by their `/wrap`. A harness may enforce the grant (limit
+the files the step's commit proposals list, split as they say. Other uncommitted work there (e.g. a
+parallel session's) is left alone. The commits are the user's, attested by their `/wrap`. A harness may enforce the grant (limit
 commits to those repos and that branch) or not. A grant is needed only for `/wrap` to commit in
 `tick-tock` and `step-review`; with none, `/wrap` reports the proposals for the user to commit.
 `branch-review` commits with or without a grant, and differently: nobody is there to attest a commit, so
