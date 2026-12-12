@@ -83,6 +83,46 @@ exit /b 0
     }
 }
 
+Describe "Invoke-DotnetTestWithSummary vs-code-coverage collector" {
+    BeforeAll {
+        $script:vsFakeDir = Join-Path $TestDrive "fakedotnet-vs"
+        New-Item $script:vsFakeDir -ItemType Directory | Out-Null
+        Set-Content (Join-Path $script:vsFakeDir "dotnet.cmd") '@pwsh -NoProfile -File "%~dp0fake.ps1" %*'
+        # Writes coverage where the VS collector does: a GUID subfolder of --results-directory, named *.cobertura.xml.
+        Set-Content (Join-Path $script:vsFakeDir "fake.ps1") (@'
+$args | ConvertTo-Json | Set-Content "$PSScriptRoot/args.json"
+$settings = $args[[array]::IndexOf($args, '--settings') + 1]
+Copy-Item $settings "$PSScriptRoot/settings.xml"
+$results = Join-Path $args[[array]::IndexOf($args, '--results-directory') + 1] ([guid]::NewGuid())
+New-Item $results -ItemType Directory -Force | Out-Null
+Set-Content "$results/machine_2026.cobertura.xml" '<coverage lines-covered="1" lines-valid="1" branches-covered="0" branches-valid="0"><packages /></coverage>'
+'Starting test execution, please wait...'
+'Passed!  - Failed:     0, Passed:     1, Skipped:     0, Total:     1, Duration: 1 ms'
+'@)
+    }
+
+    It "collects with static instrumentation and returns the collector's cobertura file" {
+        $repoRoot = Join-Path $TestDrive "repo-vs-coverage"
+        New-Item $repoRoot -ItemType Directory | Out-Null
+        $savedPath = $env:PATH
+        $env:PATH = "$script:vsFakeDir;$env:PATH"
+        try {
+            & $script:dotnetScript -TestArgs @("fake.csproj") -RepoRoot $repoRoot -OutputDir "$repoRoot/auto/testRuns" -CoverageCollector vs-code-coverage | Out-Null
+        } finally {
+            $env:PATH = $savedPath
+        }
+
+        $recorded = Get-Content "$script:vsFakeDir/args.json" -Raw | ConvertFrom-Json
+        $recorded[[array]::IndexOf($recorded, '--collect') + 1] | Should -BeExactly 'Code Coverage'
+        $settings = [xml](Get-Content "$script:vsFakeDir/settings.xml" -Raw)
+        $config = $settings.RunSettings.DataCollectionRunSettings.DataCollectors.DataCollector.Configuration
+        $config.Format | Should -BeExactly 'cobertura'
+        $config.CodeCoverage.EnableStaticManagedInstrumentation | Should -BeExactly 'True'
+        $config.CodeCoverage.EnableDynamicManagedInstrumentation | Should -BeExactly 'False'
+        "$repoRoot/auto/testRuns/last/coverage.xml" | Should -Exist
+    }
+}
+
 Describe "Invoke-DotnetTestWithSummary console logger" {
     BeforeAll {
         $script:argsFakeDir = Join-Path $TestDrive "fakedotnet-args"

@@ -22,6 +22,10 @@
 # Coverage tool to use. Default is `coverlet` (XPlat Code Coverage data collector — requires
 # coverlet.collector NuGet package in the test project). Use `dotnet-coverage` to match CI
 # pipelines that use `dotnet-coverage collect` (requires the dotnet-coverage global tool).
+# Use `vs-code-coverage` for the VS "Code Coverage" data collector, which ships with the
+# Microsoft.NET.Test.Sdk package — no global tool needed. It instruments statically, because
+# dynamic instrumentation needs profiler DLLs that a test project's output doesn't always contain.
+# It supplies its own --settings, so callers can't pass one too.
 #
 [CmdletBinding()]
 param(
@@ -33,7 +37,7 @@ param(
     [string] $WorkingDir,
     [switch] $NoCoverage,
     [switch] $NoBuild,
-    [ValidateSet("coverlet", "dotnet-coverage")] [string] $CoverageCollector = "coverlet",
+    [ValidateSet("coverlet", "dotnet-coverage", "vs-code-coverage")] [string] $CoverageCollector = "coverlet",
     [string] $WorkspaceFile,
     [switch] $UseAlternateCollector,
     [switch] $PassThru
@@ -134,9 +138,18 @@ $testCommand = if (-not $NoCoverage -and $coverageCollectorLocal -eq "dotnet-cov
         [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
         if ($WorkingDir) { Push-Location $WorkingDir }
         try {
-            $coverageArgs = if (-not $NoCoverage) {
+            $coverageArgs = if ($NoCoverage) {
+                @()
+            } elseif ($coverageCollectorLocal -eq "vs-code-coverage") {
+                $settingsFile = "$($runState.runDir)/coverage.runsettings"
+                Set-Content $settingsFile ('<RunSettings><DataCollectionRunSettings><DataCollectors><DataCollector friendlyName="Code Coverage"><Configuration>' +
+                    '<Format>cobertura</Format><CodeCoverage><EnableStaticManagedInstrumentation>True</EnableStaticManagedInstrumentation>' +
+                    '<EnableDynamicManagedInstrumentation>False</EnableDynamicManagedInstrumentation></CodeCoverage>' +
+                    '</Configuration></DataCollector></DataCollectors></DataCollectionRunSettings></RunSettings>')
+                @("--collect", "Code Coverage", "--settings", $settingsFile, "--results-directory", "$($runState.runDir)/testresults")
+            } else {
                 @("--collect", "XPlat Code Coverage", "--results-directory", "$($runState.runDir)/testresults")
-            } else { @() }
+            }
             dotnet test @dotnetTestArgs @coverageArgs 2>&1
         } finally {
             $runState.exitCode = $LASTEXITCODE
@@ -219,7 +232,8 @@ $testCommand = if (-not $NoCoverage -and $coverageCollectorLocal -eq "dotnet-cov
             if (Test-Path $dest) { return $dest }
             return $null
         } else {
-            $coverageFile = Get-ChildItem "$runDir/testresults" -Filter "coverage.cobertura.xml" -Recurse -ErrorAction SilentlyContinue |
+            # coverlet names its file coverage.cobertura.xml; the VS collector uses <machine>_<timestamp>.cobertura.xml.
+            $coverageFile = Get-ChildItem "$runDir/testresults" -Filter "*.cobertura.xml" -Recurse -ErrorAction SilentlyContinue |
                             Select-Object -First 1
             if ($coverageFile) {
                 $dest = "$runDir/coverage.xml"
@@ -228,7 +242,8 @@ $testCommand = if (-not $NoCoverage -and $coverageCollectorLocal -eq "dotnet-cov
                 Convert-CoberturaXmlFile -Path $dest -PathPrefixes $pathPrefixes
                 return $dest
             }
-            Write-Warning "Coverage was requested but no coverage file was produced. Is coverlet.collector installed in the test project?"
+            $hint = if ($coverageCollectorLocal -eq "coverlet") { " Is coverlet.collector installed in the test project?" } else { "" }
+            Write-Warning "Coverage was requested but no coverage file was produced.$hint"
             return $null
         }
     } `
