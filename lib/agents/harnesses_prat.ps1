@@ -6,8 +6,12 @@
 # Properties, by consumer:
 #  - pl: pickerKey (unique across harnesses), liveProcessName, liveCmdlineFilter,
 #    liveCwdMatch, headlessFlag, and the session-log adapters: sessionInfo ({ param($sessionId) }, the
-#    session's info, or $null with no log) and sessionModel ({ param($path) }, the model it last ran, or $null).
-#    A harness with no sessionInfo is launchable but not resumable through pl.
+#    session's info, or $null with no log), sessionModel ({ param($path) }, the model it last ran, or $null) and
+#    sessionFiles ({ param($sessionId) }, the files the other two read for that session as FileInfo items, the log
+#    first, or nothing with no log). A harness with no sessionInfo is launchable but not resumable through pl.
+#    With sessionFiles, pl reads only the sessions it shows and caches the reads until a file changes; without it,
+#    pl reads every listed session on every rebuild. pl calls sessionFiles for every listed session, so it
+#    shouldn't dot-source a file per call (~1.4 ms each): hold the adapter function itself (${function:...}).
 #  - Invoke-AgentSession.ps1: supportsAddDir, contextArgStyle, additionalArgs, commitGrantArgs, acceptsSessionId (the
 #    harness takes `--session-id <new id>`, which a launch naming no session is given), and the session-log
 #    adapter resolveSessionId ({ param($ref) }, the full id of the one session a `--resume` prefix names, or $null
@@ -19,6 +23,7 @@
 # pi: its --resume takes no session id (it shows its own interactive menu instead), so only
 # live-detection and fresh-launch are supported. It has no supportsAddDir (it has never gotten
 # --add-dir), and no sessionIdEnvVar is known for it.
+. "$PSScriptRoot/claudeSessionLog.ps1"
 @{
     harnesses = @{
         claude  = @{
@@ -26,6 +31,7 @@
             liveProcessName  = 'claude.exe'
             sessionInfo      = { param([string] $sessionId) . "$PSScriptRoot/claudeSessionLog.ps1"; getClaudeSessionInfo $sessionId }
             sessionModel     = { param([string] $path) . "$PSScriptRoot/claudeSessionLog.ps1"; getClaudeSessionModel $path }
+            sessionFiles     = ${function:getClaudeSessionFiles}
             supportsAddDir   = $true
             contextArgStyle  = 'append-system-prompt'
             sessionIdEnvVar  = 'CLAUDE_CODE_SESSION_ID'

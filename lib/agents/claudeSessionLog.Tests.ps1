@@ -56,6 +56,36 @@ Describe "getClaudeSessionInfo" {
     }
 }
 
+Describe "getClaudeSessionFiles" {
+    BeforeAll {
+        $script:filesRoot = "$script:testRoot/cc-files"
+        $null = New-Item -ItemType Directory "$script:filesRoot/proj-a", "$script:filesRoot/proj-b" -Force
+        Set-Content "$script:filesRoot/proj-a/sid-indexed.jsonl" '{}'
+        Set-Content "$script:filesRoot/proj-a/sessions-index.json" '{"entries":[]}'
+        Set-Content "$script:filesRoot/proj-b/sid-bare.jsonl" '{}'
+    }
+
+    It "is the log, then its project dir's sessions-index.json, which the summary is read from" {
+        $files = @(getClaudeSessionFiles 'sid-indexed' $script:filesRoot)
+
+        @($files.FullName) | Should -Be @((Get-Item "$script:filesRoot/proj-a/sid-indexed.jsonl").FullName,
+                                          (Get-Item "$script:filesRoot/proj-a/sessions-index.json").FullName)
+    }
+
+    It "is the log alone when its project dir has no index" {
+        $files = @(getClaudeSessionFiles 'sid-bare' $script:filesRoot)
+
+        @($files.FullName) | Should -Be @((Get-Item "$script:filesRoot/proj-b/sid-bare.jsonl").FullName)
+    }
+
+    It "is nothing for a session with no log, without recording an error" {
+        $Error.Clear()
+
+        @(getClaudeSessionFiles 'sid-missing' $script:filesRoot) | Should -HaveCount 0
+        $Error.Count | Should -Be 0
+    }
+}
+
 Describe "getClaudeSessionModel" {
     BeforeAll {
         $script:logs = "$script:testRoot/cc-logs"
@@ -101,5 +131,15 @@ Describe "claude's registry entry" {
         Set-Content $path (@{ type = 'assistant'; message = @{ model = 'claude-w' } } | ConvertTo-Json -Compress -Depth 5)
 
         & $script:claude.sessionModel $path | Should -Be 'claude-w'
+    }
+
+    # pl calls this for every session it lists, so it's the adapter function itself rather than a block that
+    # dot-sources this file per call.
+    It "reaches the session-files adapter" {
+        $root = "$script:testRoot/cc-wiring"
+        $null = New-Item -ItemType Directory "$root/proj" -Force
+        Set-Content "$root/proj/sid-w.jsonl" '{}'
+
+        @(& $script:claude.sessionFiles 'sid-w' $root).Name | Should -Be 'sid-w.jsonl'
     }
 }

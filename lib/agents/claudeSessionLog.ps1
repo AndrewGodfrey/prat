@@ -5,7 +5,7 @@
 # every project dir avoids reimplementing Claude Code's cwd→dirname rule, and the files are sync-backed, so
 # cross-machine sessions count too.
 function getClaudeSessionInfo([string] $sessionId, [string] $projectsRoot = "$home/.claude/projects") {
-    $jsonl = @(Get-ChildItem -Path "$projectsRoot/*/$sessionId.jsonl" -File -ErrorAction Ignore) | Select-Object -First 1
+    $jsonl = @(getClaudeSessionFiles $sessionId $projectsRoot)[0]
     if (-not $jsonl) { return $null }
     return [pscustomobject]@{
         sid        = $sessionId
@@ -13,6 +13,16 @@ function getClaudeSessionInfo([string] $sessionId, [string] $projectsRoot = "$ho
         lastActive = $jsonl.LastWriteTime
         summary    = getClaudeSessionSummary $jsonl
     }
+}
+
+# The files a session's info and model are read from, log first: the log, and its project dir's sessions-index.json
+# when there is one (getClaudeSessionSummary reads it). Nothing when the session has no log. The registry entry holds
+# this function itself, so it must stay self-contained: pl calls it for every session it lists.
+function getClaudeSessionFiles([string] $sessionId, [string] $projectsRoot = "$home/.claude/projects") {
+    $log = @(Get-ChildItem -Path "$projectsRoot/*/$sessionId.jsonl" -File -ErrorAction Ignore) | Select-Object -First 1
+    if (-not $log) { return }
+    $log
+    Get-Item -LiteralPath (Join-Path $log.DirectoryName 'sessions-index.json') -ErrorAction Ignore
 }
 
 # Session title for picker display, from Claude Code's sessions-index.json cache (may be missing or stale):
