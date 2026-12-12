@@ -352,6 +352,52 @@ Measured on pwsh 7.6.6. The error is attributed to the native command and names 
 Command — neither of which appears in the line — so it doesn't point at the token that caused it.
 Quote any argument containing `@{...}`: `@{upstream}`, `@{u}`, `@{2.days.ago}`, `HEAD@{1}`.
 
+# `Select-Object -First N` on a native command kills it mid-work
+
+`-First` stops the upstream pipeline as soon as it has N items. Upstream is a process, so stopping it
+means terminating that process wherever it happens to be. For reading the output of a command that
+has already done its work, that is harmless. For a command still doing the work — `git merge`,
+`git checkout`, an installer, a long copy — it interrupts the operation partway and leaves whatever
+half-finished state that implies:
+
+```powershell
+git merge --ff-only v2 2>&1 | Select-Object -First 8    # git dies during "Updating files: 56%"
+```
+
+That left a repo with its branch and index still on the old commit, 622 untracked files and a stale
+`.git/index.lock`.
+
+`$LASTEXITCODE` is left **empty**, not non-zero, so nothing in the exit code says the command was cut
+short. Combined with truncated output, the run reads as a success.
+
+Capture first, then slice — `$out` holds everything, and the command runs to completion:
+
+```powershell
+$out = git merge --ff-only v2 2>&1
+$out | Select-Object -First 8
+```
+
+Better still for a noisy command, ask it for less: `--quiet`, `--no-progress`, `-q`.
+
+How far the command gets before dying isn't bounded by N — output is buffered, so the process runs on
+a little past the item that satisfied the sink. `-First 3` let 3 of 20 lines through; `-Index 0,2` let
+9. Don't reason about the damage from N.
+
+Measured on pwsh 7.6.6, against a child emitting 20 lines over ~1280 ms:
+
+<!-- prettier-ignore -->
+| Sink | Child got to | Elapsed |
+|---|---|---|
+| none (control) | 20/20 lines | 1217 ms |
+| `Select-Object -First 3` | 3/20 | 325 ms |
+| `Select-Object -Index 0,2` | 9/20 | 306 ms |
+| `Select-String -List 'line'` | 20/20 | 1243 ms — does *not* stop upstream |
+| `ForEach-Object { ...; break }` | 0/20 | see below |
+
+`break` is the worst of them: the native command reports `Program 'pwsh.exe' failed to run: System
+error`, which reads as a problem with the child rather than with the sink, and a `break` with no
+enclosing loop also abandons the rest of the script, so the lines after the pipeline never run.
+
 # Inconsistent ~ handling
 Unlike `$home`, Powershell doesn't expand `~` before passing it to things that don't understand it - like external
 programs or .NET APIs. So we have to be carefuly to expand it ourselves, in such cases.
