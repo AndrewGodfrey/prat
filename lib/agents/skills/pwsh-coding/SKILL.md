@@ -539,6 +539,11 @@ warning, unlike calling the same obsolete constructor from plain PowerShell (sil
 Use `[X509CertificateLoader]::LoadCertificate(bytes)` / `LoadPkcs12FromFile(path, password)` instead
 inside `Add-Type` blocks.
 
+# `Add-Type -TypeDefinition` compiles on every process start
+
+It costs 100–300 ms per process. On a path a user waits on, use PratBase's `Import-CompiledType`, which compiles once
+into a cached dll and loads it in ~3 ms.
+
 # Windows SChannel rejects PEM-loaded cert+key pairs as TLS server certs ("ephemeral keys")
 
 `X509Certificate2.CreateFromPemFile(certPath, keyPath)` loads correctly (readable, `HasPrivateKey`
@@ -649,6 +654,8 @@ What's left uncoverable is then just the guard body. Read a sub-100% number on s
 residue rather than as a testing gap.
 
 # Pester 5 gotchas
+**No root-level `BeforeEach`/`AfterEach`**: Pester 5.7 fails the whole file with "Each test setup is not supported
+in root". Per-test setup goes in each `Describe`.
 
 **`TestDrive:` is shared within a `Context` block** — it is NOT reset between `It` blocks. Use distinct
 subdirectory paths per test (e.g. `"TestDrive:\db-test1"`, `"TestDrive:\db-test2"`) to avoid
