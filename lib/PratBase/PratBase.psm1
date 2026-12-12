@@ -287,6 +287,8 @@ function Invoke-PesterAsJob {
 . $PSScriptRoot\Get-DevToolPath.ps1
 . $PSScriptRoot\testRun.ps1
 . $PSScriptRoot\coverageSummary.ps1
+. $PSScriptRoot\Import-CompiledType.ps1
+. $PSScriptRoot\Get-ProcessCommandLine.ps1
 
 try { & { . "$PSScriptRoot/../moduleHashes.ps1"; pratWriteModuleHash 'PratBase' $PSScriptRoot } } catch {}
 

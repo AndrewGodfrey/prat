@@ -26,17 +26,27 @@ Describe "Get-ManagedDirectories_prat" {
         $entries[0].days | Should -Be 77
     }
 
+    It "sweeps the compiled-type cache at 30 days" {
+        . "$PSScriptRoot/../PratBase/Import-CompiledType.ps1"
+
+        $entries = @(& $scriptToTest | Where-Object { $_.path -eq (Get-CompiledTypeCacheDir) })
+
+        $entries | Should -HaveCount 1
+        $entries[0].days | Should -Be 30
+    }
+
     It "adds nothing else without -AddRecommendedDirectories" {
         $result = @(& $scriptToTest -UserName 'someone')
 
-        $result | Should -HaveCount 2
+        $result | Should -HaveCount 3
     }
 
     It "adds the recommended entries under -AddRecommendedDirectories, for a UserName whose agent-temp dir doesn't exist" {
         $result = @(& $scriptToTest -AddRecommendedDirectories -UserName 'no-such-user-xyz')
 
-        # 2 (auto/log, session records) + 5 (symbol caches) + Downloads + C:\tmp + $env:temp = 10; no agent-temp entry
-        $result | Should -HaveCount 10
+        # 3 (auto/log, session records, compiled types) + 5 (symbol caches) + Downloads + C:\tmp + $env:temp = 11;
+        # no agent-temp entry
+        $result | Should -HaveCount 11
         ($result | Where-Object { $_.path -like '*Downloads*' }) | Should -HaveCount 1
         ($result | Where-Object { $_.path -eq 'C:\tmp' }) | Should -HaveCount 1
         ($result | Where-Object { $_.path -eq $env:temp }) | Should -HaveCount 1

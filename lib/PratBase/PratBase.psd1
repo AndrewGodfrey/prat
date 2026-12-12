@@ -83,6 +83,7 @@ FunctionsToExport = @('Get-CurrentUserIsElevated', 'Get-RelativePath', 'Import-P
                       'Expand-TildePath',
                       'Resolve-GitRoot',
                       'Format-Duration',
+                      'Import-CompiledType', 'Get-CompiledTypeAssembly', 'Get-CompiledTypeCacheDir', 'Get-ProcessCommandLine',
                       'Initialize-TestRunDir', 'Format-AnsiText', 'Write-TestRunResult',
                       'Convert-CoberturaXmlFile', 'Get-PathPrefixesFromWorkspace',
                       'Get-CoverageSummary', 'Format-CoverageData', 'Merge-TestSummary', 'Get-TestDispatch')

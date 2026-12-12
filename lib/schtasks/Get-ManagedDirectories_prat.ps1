@@ -11,6 +11,9 @@ param(
 . "$PSScriptRoot/../agents/sessionWorkstream.ps1"
 @{ path = Get-SessionWorkstreamDir; days = $SessionRetentionDays }
 
+. "$PSScriptRoot/../PratBase/Import-CompiledType.ps1"
+@{ path = Get-CompiledTypeCacheDir; days = 30 }
+
 # Some more recommendations, you can opt in to this when you override this script.
 if ($AddRecommendedDirectories) {
     # Symbol caches - they get put in various places. Once, I found all 5 of these on the same machine!
