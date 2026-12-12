@@ -93,6 +93,8 @@ as that repo.
   explicitly vetted for multi-worktree use: build/test in the primary checkout only; any 2nd clone or worktree
   is read-only. Each workstream's topic branch (created by the user or on request) is switched in place; ask
   first only if the tree is dirty. Branch switching needs .git write access, which some sandboxes deny.
+- Unless I explicitly request otherwise, create nested sessions in the parent's existing repository checkout - not 
+  a standalone chat.
 
 ---
 
