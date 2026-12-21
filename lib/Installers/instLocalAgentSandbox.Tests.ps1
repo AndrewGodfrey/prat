@@ -33,6 +33,7 @@ Describe "Install-LocalAgentSandbox" {
                 Mock applyPathGrants            { $calls.Add("$permission $($paths -join ',')") }
                 Mock applyAncestorTraverseGrants {}
                 Mock revokePathGrant           {}
+                Mock selectExistingPaths       { $paths }   # the paths here are fictional
 
                 Install-LocalAgentSandbox $stage -agentUser 'a' -rwPaths @('C:\p\child') -roPaths @('C:\p')
 
@@ -82,10 +83,46 @@ Describe "Install-LocalAgentSandbox" {
                 Mock applyPathGrants           {}
                 Mock revokePathGrant           {}
                 Mock applyAncestorTraverseGrants {}
+                Mock selectExistingPaths       { $paths }   # the paths here are fictional
 
                 Install-LocalAgentSandbox $stage -agentUser 'a' -rwPaths @('C:\a') -roPaths @('C:\b')
             }
             $stage.Written | Should -BeExactly $expected
+        }
+
+        It "drops a read path that doesn't exist on this machine from the grants and the saved spec" {
+            $stage    = & $newAclStage $null
+            $present  = Join-Path $TestDrive 'present'
+            $absent   = Join-Path $TestDrive 'absent'
+            New-Item -ItemType Directory -Path $present | Out-Null
+            InModuleScope Installers -Parameters @{ stage = $stage; present = $present; absent = $absent } {
+                param($stage, $present, $absent)
+                $granted = [System.Collections.Generic.List[string]]::new()
+                Mock applyPathGrants             { $granted.AddRange([string[]]$paths) }
+                Mock applyAncestorTraverseGrants {}
+                Mock revokePathGrant             {}
+
+                Install-LocalAgentSandbox $stage -agentUser 'a' -rwPaths @() -roPaths @($present, $absent)
+
+                $granted           | Should -Be @((Get-CanonicalAclPath $present))
+                $stage.Written     | Should -BeExactly "ro`t$(Get-CanonicalAclPath $present)"
+            }
+        }
+
+        It "keeps a write path that doesn't exist yet (it gets a placeholder, not a skip)" {
+            $stage  = & $newAclStage $null
+            $absent = Join-Path $TestDrive 'absentRw'
+            InModuleScope Installers -Parameters @{ stage = $stage; absent = $absent } {
+                param($stage, $absent)
+                $granted = [System.Collections.Generic.List[string]]::new()
+                Mock applyPathGrants             { $granted.AddRange([string[]]$paths) }
+                Mock applyAncestorTraverseGrants {}
+                Mock revokePathGrant             {}
+
+                Install-LocalAgentSandbox $stage -agentUser 'a' -rwPaths @($absent) -roPaths @()
+
+                $granted | Should -Be @((Get-CanonicalAclPath $absent))
+            }
         }
     }
 
@@ -102,6 +139,7 @@ Describe "Install-LocalAgentSandbox" {
                 Mock applyAncestorTraverseGrants { $grantedDirs.AddRange([string[]]$paths) }
                 Mock applyPathGrants {}
                 Mock revokePathGrant {}
+                Mock selectExistingPaths { $paths }   # the paths here are fictional
 
                 Install-LocalAgentSandbox $stage -agentUser 'test_agent' `
                     -rwPaths @('C:\parent\de', 'C:\parent\prat') -roPaths @('C:\parent\prefs')
@@ -406,5 +444,43 @@ Describe "Get-AgentGitconfigContent" {
             $result = Get-AgentGitconfigContent @("C:/already/forward") 'someagent' 'someagent@example.com'
             $result | Should -Match "directory = C:/already/forward"
         }
+    }
+}
+
+Describe "ensurePathExists" {
+    BeforeAll {
+        Import-Module "$PSScriptRoot/Installers.psd1" -Force
+    }
+
+    It "creates a directory for an extensionless path" {
+        $p = Join-Path $TestDrive 'someDir'
+
+        InModuleScope Installers -Parameters @{ p = $p } { param($p) ensurePathExists $p }
+
+        Test-Path -PathType Container $p | Should -BeTrue
+    }
+
+    It "creates an empty-object file for a .json path" {
+        $p = Join-Path $TestDrive 'settings.json'
+
+        InModuleScope Installers -Parameters @{ p = $p } { param($p) ensurePathExists $p }
+
+        (Get-Content $p -Raw).Trim() | Should -BeExactly '{}'
+    }
+
+    It "leaves an existing file alone" {
+        $p = Join-Path $TestDrive 'existing.json'
+        Set-Content -Path $p -Value '{"keep":1}'
+
+        InModuleScope Installers -Parameters @{ p = $p } { param($p) ensurePathExists $p }
+
+        Get-Content $p -Raw | Should -Match 'keep'
+    }
+
+    It "throws for a dot-named path, where file-vs-directory can't be inferred" {
+        $p = Join-Path $TestDrive '.someDotName'
+
+        { InModuleScope Installers -Parameters @{ p = $p } { param($p) ensurePathExists $p } } |
+            Should -Throw "*can't tell*"
     }
 }

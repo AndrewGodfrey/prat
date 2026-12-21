@@ -75,16 +75,33 @@ $($safeLines -join "`n")
 "@
 }
 
+# Create a grant target that doesn't exist yet, so the grant has something to apply to. Only write
+# paths get here (see selectExistingPaths): the agent is meant to write there, so the location has to
+# exist before anything uses it. The name is all we have to go on for file-vs-directory, so a name we
+# can't read that way (a dot-name like '.claude-sync' - a directory - versus '.gitconfig' - a file) is
+# refused rather than guessed at.
 function ensurePathExists($normPath) {
     if (Test-Path $normPath) { return }
-    $ext = [System.IO.Path]::GetExtension($normPath)
-    if ($ext -eq '') {
+    $leaf = Split-Path $normPath -Leaf
+    $ext  = [System.IO.Path]::GetExtension($normPath)
+    if ($leaf.StartsWith('.') -and $leaf.LastIndexOf('.') -eq 0) {
+        throw "Can't tell whether to create a file or a directory for: $normPath. Create it by hand, or drop it from the grant list."
+    } elseif ($ext -eq '') {
         New-Item -ItemType Directory -Path $normPath -Force | Out-Null
     } elseif ($ext -eq '.json' -or $normPath.EndsWith('.json.backup')) {
         Set-Content -Path $normPath -Value '{}' -Encoding utf8NoBOM
     } else {
         throw "Don't know how to create placeholder for: $normPath"
     }
+}
+
+# Read grants apply only to paths that are on this machine. A caller's read list describes a dev
+# environment that spans machines, so an entry for something not installed here (a profiler's config
+# dir, a repo not cloned on this box) is normal, and granting read on a path that doesn't exist grants
+# nothing. The spec is rebuilt from the live list on every deploy, so such a path is granted on the
+# first deploy after it appears.
+function selectExistingPaths([string[]] $paths) {
+    return @($paths | Where-Object { Test-Path -LiteralPath ($_ -replace '/', '\') })
 }
 
 function applyPathGrants($agentUser, $paths, $permission) {
@@ -324,7 +341,7 @@ function Install-LocalAgentSandbox {
     # without re-ACLing the whole tree. First run under this mechanism has no saved spec, so it
     # re-applies everything once, then records the spec.
     $aclStateId  = "sandboxacls/$($agentUser)"
-    $desiredSpec = Get-AgentAclSpec -rwPaths $rwPaths -roPaths $roPaths
+    $desiredSpec = Get-AgentAclSpec -rwPaths $rwPaths -roPaths (selectExistingPaths $roPaths)
     $savedSpec   = ConvertFrom-AgentAclSpecText ($stage.GetStepState($aclStateId))
     $aclDelta    = Compare-AgentAclSpec -Saved $savedSpec -Desired $desiredSpec
 
