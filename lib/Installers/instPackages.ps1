@@ -385,6 +385,11 @@ $pratPackages = @{
             # I'm pinning Pester to major version 5, because 4->5 was a breaking change, so 5->6 likely will be too.
             Install-Module -Name Pester -Scope CurrentUser -Force -SkipPublisherCheck -MinimumVersion "5.0" -MaximumVersion "5.999"
         }
+        # Checked against the live module list rather than trusted from the install record: the record says
+        # what a past deploy did, and a CurrentUser module install can go away afterwards (profile moved,
+        # Documents redirected to OneDrive, hand-deleted) - after which the record would keep asserting
+        # "installed" and `t` would stay broken on this machine forever.
+        check = { $null -ne (Get-Module -ListAvailable Pester | Where-Object { $_.Version.Major -eq 5 }) }
         dependencies = @("sudo", "removeBuiltinPester")
     }
     powerToys = @{
