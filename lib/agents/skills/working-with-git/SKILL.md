@@ -1,32 +1,27 @@
 ---
 name: working-with-git
 description: Use before using git to make state changes, e.g. before using git to commit, checkout,
-  rebase, merge, push, pull, stash. Also when drafting or suggesting a commit message.
+  rebase, merge, push, pull, stash. Also when drafting or suggesting a commit message, or helping resolve a merge or
+  rebase conflict.
 ---
 
 # Figure out what the user expects
-
-This user monitors changes via a git GUI client. This not only visualizes agent changes well, but also
-catches e.g. tests that created files in the wrong place.
 
 Before choosing how to publish changes, load `pr-workflow` and resolve the effective publication
 policy by combining the actual source repository's policy with the user's per-repository policy.
 The agent role does not determine whether changes need a PR.
 That policy does not grant permission for the git operations governed below.
 
+The user may review, stage, commit, revert or hand-edit any of your changes, at any point (even mid-turn), or do none
+of it. Work from the state you find, without remarking on it, and without waiting for or relying on any of those steps.
+Leave the staging area as you find it unless an instruction or a commit grant assigns staging to you, since it may
+hold their review progress.
+
 ## If we're not in a development branch
 
-i.e. we're currently on 'main' or 'master': by default, the user expects you to use git only for
-reading.
-
-You make the code changes; the user will review. They may then revert, hand-edit, commit, or stage
-some or all of the changes. On their next prompt they expect you to detect the modified state.
-
-'use git only for reading' includes git status, git branch, git show, git log.
-Don't commit, rebase, checkout, merge, or push without explicit instruction. One standing instruction is a
+i.e. we're currently on 'main' or 'master': by default, use git only for reading (git status, git branch, git show,
+git log). Don't commit, rebase, checkout, merge, or push without explicit instruction. One standing instruction is a
 plan's commit grant (see `plan-format`): under it, `/wrap` commits the unit, on `main` too if the grant names it.
-Leave the staging area alone — the user often accumulates accepted changes there instead of committing
-at every step.
 
 ## If we ARE in a development branch
 
@@ -54,6 +49,20 @@ commit this as a rename — even if you wouldn't naturally call it one.
    since a pure rename is trivially reviewable and the user can amend it.
 2. Content changes (edits to B, new A content, related changes) go in a second commit,
    following the normal rules above for who commits.
+
+## Resolving a merge or rebase conflict
+
+- **A conflict spanning the whole file** usually means the sides store different line endings. Check each stage's
+  blob for CRLF before reading the hunks. Merge LF-normalized copies of all three with `git merge-file`, then write
+  the result with HEAD's stored endings, so the resolved commit's diff holds only its own change. Report the stray
+  endings separately: under `core.autocrlf`, git keeps CRLF in a file the index already stores as CRLF, so it
+  persists until someone renormalizes it.
+- **Moves and deletions** (added by us, deleted by them): `git ls-files -s <paths>` gives each stage's blob id.
+  Matching ids show that a move carried no edits, so the resolution follows whichever side's intent remains. A GUI's
+  "take mine/theirs" can't record a deletion (it fails checking out a missing stage); `git rm <paths>` does.
+- **Verifying a finished rebase**: `ORIG_HEAD` may not be the pre-rebase tip; take the tip from `git reflog <branch>`.
+  `git range-diff` is noisy when paths moved, since whole file sections reorder. A direct check is that the branch's
+  combined diff, old base to old tip, equals new base to new tip once moved paths are mapped.
 
 ## Commit messages
 
