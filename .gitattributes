@@ -1,0 +1,4 @@
+# To view the result of this configuration, use the command: git ls-files --eol
+# Keep the 'auto': git then classifies by content. A bare '* text' strips CRs from .lnk/template.bin.
+
+* text=auto eol=lf
